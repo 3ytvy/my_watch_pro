@@ -20,6 +20,7 @@
 #include "main.h"
 #include "cmsis_os.h"
 #include "adc.h"
+#include "dma.h"
 #include "rtc.h"
 #include "tim.h"
 #include "usart.h"
@@ -105,8 +106,10 @@ uint8_t test_MPU6050_Gesture_IsWristRaise = 0;
 
 /*各任务函数的任务句柄*/
 
+// 计步任务
 TaskHandle_t TaskHandle_Step_Counting;
 
+// 各页面任�?
 TaskHandle_t TaskHandle_FirstPage_Clock;/*首页光标操作任务函数句柄*/
 TaskHandle_t TaskHandle_Menu;
 TaskHandle_t TaskHandle_Setting;
@@ -115,6 +118,7 @@ TaskHandle_t TaskHandle_Stopwatch;
 TaskHandle_t TaskHandle_Dino;
 TaskHandle_t TaskHandle_Flash;
 TaskHandle_t TaskHandle_Music;
+TaskHandle_t TaskHandle_BlueRemote;
 TaskHandle_t TaskHandle_My_LED_test;
 
 
@@ -232,84 +236,101 @@ uint8_t into_stop_flag;//应该进入停机的标志位
 
 extern int press_time;	/*引自Key.c*/
 
-//TIM2的中断服务子程序函数
-//1ms进一�?
-void My_TIM2_Handle(void)
+
+
+
+
+
+
+
+//	“系统心跳�?�任务的函数
+//	�?1ms进一�?
+void vHeartbeatTask(void *argument)
 {
-	Tick++;
-////////		open_time++;//亮屏时间加一�?1ms�?
-	
-	/*用于记录亮屏时间---------------------*/
-	
-	time_count_ms++;
-	if(time_count_ms>=1000)
+	while(1)
 	{
-		time_count_ms=0;
-		time_count_s++;
-		
-		
-		/* #1.�?1秒，不管是正常运行，还是熄屏只跑�?个计步任务，都给if_count归零。相当于就是每秒if_count都归�?*/
-		if_count = 0;	//if_count归零
-		
-		/* #2.在�?�熄屏�?�只跑一个计步任务的时�?�，每一秒这1秒内是否有新步数，如果有，就去给no_step_count�?1，至于no_step_count，是�?5s判断�?次�?�并且给用于记录现在时间过去多少秒的计数量加�?*/
-		if(time_count_flag == 1)//确定是在“熄屏�?�只跑一个计步任务的时�??
-		{
-			time_count_s = 0;	//防止重复触发
-		
-			if(if_count == 0)//如果if_count�?0，亦即在�?近一秒内，没有新步数出现
+			Tick++;  // 系统时间�?
+			////////		open_time++;//亮屏时间加一�?1ms�?
+			
+			/*用于记录亮屏时间---------------------*/
+			
+			time_count_ms++;
+			if(time_count_ms>=1000)
 			{
-				no_step_count++;//记录连续多少�? “没走路”的no_step_count加一
+				time_count_ms=0;
+				time_count_s++;
+				
+				
+				/* #1.�?1秒，不管是正常运行，还是熄屏只跑�?个计步任务，都给if_count归零。相当于就是每秒if_count都归�?*/
+				if_count = 0;	//if_count归零
+				
+				/* #2.在�?�熄屏�?�只跑一个计步任务的时�?�，每一秒这1秒内是否有新步数，如果有，就去给no_step_count�?1，至于no_step_count，是�?5s判断�?次�?�并且给用于记录现在时间过去多少秒的计数量加�?*/
+				if(time_count_flag == 1)//确定是在“熄屏�?�只跑一个计步任务的时�??
+				{
+					time_count_s = 0;	//防止重复触发
+				
+					if(if_count == 0)//如果if_count�?0，亦即在�?近一秒内，没有新步数出现
+					{
+						no_step_count++;//记录连续多少�? “没走路”的no_step_count加一
+					}
+				}
 			}
-		}
-	}
-	
-	if(if_count)//�?旦有新步数出现，这个no_step_count就归零，因为不连续了，这里不�?1秒判断一次（之前是放�?1秒判断一次，但是新步数不�?定刚刚好就在这个时刻出现�?
-	{
-		no_step_count = 0;
-	}
-	
-	if(time_count_s >= ScreenOnTime && ScreenOff_Permit == 0)/* 屏幕超时 3 �? �? 进入熄屏 */
-	{
-		// 打开PA4 + PA6的中�?
-		NVIC_EnableIRQ(EXTI4_IRQn);
-		NVIC_EnableIRQ(EXTI9_5_IRQn);
-		key_open_flag = 0;
-		time_count_flag = 1;
-		now_flag = 1;//置状态位
-	}
-	
-	if(no_step_count >= 10)//连续30秒无新步�?/*�?*/
-	{
-		NVIC_EnableIRQ(EXTI4_IRQn);
-		NVIC_EnableIRQ(EXTI9_5_IRQn);
-		key_open_flag = 0;
-		no_step_count = 0;//先归�?
-		into_stop_flag = 1;//要进入停机了
-		now_flag = 2;//置状态位
-	}
-	
-
-	/*---------------------用于记录亮屏时间*/
-	
-	loop_test_flag++;//计步用的采样周期
-	
-	if(key_open_flag)
-	{
-		Key_Tick();//棿浿3个按键哪个被按下
-	}
-	
-	Key3_Tick();//单独棿测Key3是否长按�?
-////////////////	
-	if(game_Flag==1)//若小恐龙游戏在进行，才执行这个分频函�?
-	{Dino_Tick();}
-
-	if(press_time >= 2000)	//识别到长按关机键
-	{
-		press_time = 0;
-		HAL_GPIO_WritePin(GPIOB,GPIO_PIN_13,GPIO_PIN_RESET);//关机的业务程序：CTL（PB13�?0�?
-	}
+			
+			if(if_count)//�?旦有新步数出现，这个no_step_count就归零，因为不连续了，这里不�?1秒判断一次（之前是放�?1秒判断一次，但是新步数不�?定刚刚好就在这个时刻出现�?
+			{
+				no_step_count = 0;
+			}
+			
+			if(time_count_s >= ScreenOnTime && ScreenOff_Permit == 0)/* 屏幕超时 3 �? �? 进入熄屏 */
+			{
+				// 打开PA4 + PA6的中�?
+				NVIC_EnableIRQ(EXTI4_IRQn);
+				NVIC_EnableIRQ(EXTI9_5_IRQn);
+				key_open_flag = 0;
+				time_count_flag = 1;
+				now_flag = 1;//置状态位
+			}
+			
+			if(no_step_count >= 10)//连续30秒无新步�?/*�?*/
+			{
+				NVIC_EnableIRQ(EXTI4_IRQn);
+				NVIC_EnableIRQ(EXTI9_5_IRQn);
+				key_open_flag = 0;
+				no_step_count = 0;//先归�?
+				into_stop_flag = 1;//要进入停机了
+				now_flag = 2;//置状态位
+			}
+			
 		
+			/*---------------------用于记录亮屏时间*/
+			
+			loop_test_flag++;//计步用的采样周期
+			
+			if(key_open_flag)
+			{
+				Key_Tick();//棿浿3个按键哪个被按下
+			}
+			
+			Key3_Tick();//单独棿测Key3是否长按�?
+		////////////////	
+			if(game_Flag==1)//若小恐龙游戏在进行，才执行这个分频函�?
+			{Dino_Tick();}
+		
+			if(press_time >= 2000)	//识别到长按关机键
+			{
+				press_time = 0;
+				HAL_GPIO_WritePin(GPIOB,GPIO_PIN_13,GPIO_PIN_RESET);//关机的业务程序：CTL（PB13�?0�?
+			}
+			
+		
+			
+			// 阻塞1ms
+			vTaskDelay(pdMS_TO_TICKS(1));
+		}
 }
+
+
+
 
 
 
@@ -345,9 +366,15 @@ uint32_t GetTick(void)
 }
 
 
+
+
+
 //函数：主任务函数
 void My_Main(void *argument)
 {
+	/*创建“系统心跳�?�任�?*/
+	 xTaskCreate(vHeartbeatTask, "HeartbeatTask", 128, NULL, osPriorityNormal, NULL);
+	
 	/*创建页面总管队列*/
 	Queue_PageSwitch = xQueueCreate(10,sizeof(uint8_t));//创建页面总管队列
 	
@@ -371,7 +398,6 @@ void My_Main(void *argument)
 	
 	while(1)
 	{
-			
 		osDelay(1);
 	}
 }
@@ -379,36 +405,38 @@ void My_Main(void *argument)
 
 
 
+
+
+// 函数：进入睡眠状态的准备
 void Prepare_To_Sleep(void)
 {
 
 	
     // 1. 挂起调度器，停止任务切换
     vTaskSuspendAll();
+		/*调度器被挂起，所有任务都被冻�?*/
 	
-		    // 5. 熄灭 OLED（可选）
+		 // 5. 熄灭 OLED（可选）
     OLED_Clear();
     OLED_Update();
 
     // 2. 挂起�?有用户任务（避免它们在停机期间被唤醒后状态错乱）
     vTaskSuspend(TaskHandle_Step_Counting);
     switch(current_page) {
-        case PAGE_HOME:    vTaskSuspend(TaskHandle_FirstPage_Clock); break;
-        case PAGE_MENU:    vTaskSuspend(TaskHandle_Menu); break;
-        case PAGE_SETTING: vTaskSuspend(TaskHandle_Setting); break;
-        case PAGE_SETTIME: vTaskSuspend(TaskHandle_SetTime); break;
-        case PAGE_STOPWATCH: vTaskSuspend(TaskHandle_Stopwatch); break;
-        case PAGE_DINO:    vTaskSuspend(TaskHandle_Dino); break;
-        case PAGE_FLASH:   vTaskSuspend(TaskHandle_Flash); break;
-				case PAGE_MUSIC:   vTaskSuspend(TaskHandle_Music); break;
+        case PAGE_HOME:    		vTaskSuspend(TaskHandle_FirstPage_Clock); break;
+        case PAGE_MENU:    		vTaskSuspend(TaskHandle_Menu); break;
+        case PAGE_SETTING: 		vTaskSuspend(TaskHandle_Setting); break;
+        case PAGE_SETTIME: 		vTaskSuspend(TaskHandle_SetTime); break;
+        case PAGE_STOPWATCH:	vTaskSuspend(TaskHandle_Stopwatch); break;
+        case PAGE_DINO:   		vTaskSuspend(TaskHandle_Dino); break;
+        case PAGE_FLASH:   		vTaskSuspend(TaskHandle_Flash); break;
+				case PAGE_MUSIC:   		vTaskSuspend(TaskHandle_Music); break;
+		 	  case PAGE_BLUEREMOTE: vTaskSuspend(TaskHandle_BlueRemote); break;
         default: break;
     }
 
-    // 3. 停止滴答定时器（关键！否�? SysTick 中断会唤�? STOP 模式�?
+    // 3. 停止滴答定时器（关键！否�? SysTick 中断会唤�? STOP 模式
     HAL_SuspendTick();
-
-    // 4. 关闭�?有可能产生中断的外设（如 TIM2�?
-    HAL_TIM_Base_Stop_IT(&htim2);
 
 
 
@@ -428,6 +456,10 @@ void Prepare_To_Sleep(void)
 }
 
 
+
+
+
+// 函数：刚�?出睡眠状态的工作
 void Resume_After_Sleep(void)
 {
     time_count_flag = 0;
@@ -438,19 +470,16 @@ void Resume_After_Sleep(void)
     // 1. 恢复时钟（用你原来的，它能工作）
     SystemClock_Config();
 
-    // 2. 重启 TIM2
-    HAL_TIM_Base_Start_IT(&htim2);
-
-    // 3. 先恢�? RTOS 内核（必须：调度�? �? 滴答�?
+    // 3. 先恢freeRTOS 内核（必须：调度�? �? 滴答�?
     xTaskResumeAll();
     HAL_ResumeTick();
 
-    // 4. 现在可以安全使用 HAL_Delay �?
+    // 4. 现在可以安全使用 HAL_Delay 
     // 先清空可能残留的中断标志
     __HAL_GPIO_EXTI_CLEAR_IT(GPIO_PIN_1);
     MPU6050_Gesture_ClearInterrupt();
 
-    // 5. �?启全�?中断
+    // 5. 启动中断
     __enable_irq();
 
     // 6. 重新初始化外设（这里可能花时间，但不会卡死）
@@ -501,14 +530,15 @@ void Task_PageManager(void *argument)
 			/*恢复当前任务*/
 			switch(current_page)
 			{
-				case PAGE_HOME:    vTaskResume(TaskHandle_FirstPage_Clock); break;
-				case PAGE_MENU:    vTaskResume(TaskHandle_Menu); break;
-				case PAGE_SETTING: vTaskResume(TaskHandle_Setting); break;
-				case PAGE_SETTIME: vTaskResume(TaskHandle_SetTime); break;
-				case PAGE_STOPWATCH: vTaskResume(TaskHandle_Stopwatch); break;
-				case PAGE_DINO:    vTaskResume(TaskHandle_Dino); break;
-				case PAGE_FLASH:   vTaskResume(TaskHandle_Flash); break;
-				case PAGE_MUSIC:   vTaskResume(TaskHandle_Music); break;
+				case PAGE_HOME:    		vTaskResume(TaskHandle_FirstPage_Clock); break;
+				case PAGE_MENU:    		vTaskResume(TaskHandle_Menu); break;
+				case PAGE_SETTING: 		vTaskResume(TaskHandle_Setting); break;
+				case PAGE_SETTIME: 		vTaskResume(TaskHandle_SetTime); break;
+				case PAGE_STOPWATCH: 	vTaskResume(TaskHandle_Stopwatch); break;
+				case PAGE_DINO:    		vTaskResume(TaskHandle_Dino); break;
+				case PAGE_FLASH:   		vTaskResume(TaskHandle_Flash); break;
+				case PAGE_MUSIC:   		vTaskResume(TaskHandle_Music); break;
+				case PAGE_BLUEREMOTE: vTaskResume(TaskHandle_BlueRemote); break;
 				default: break;
 			}
 			
@@ -517,18 +547,19 @@ void Task_PageManager(void *argument)
 			key_open_flag = 1;
 		}
 		
-		if(time_count_flag == 1 && resume_flag == 0)//从正常状�? �? 屏幕超时，熄屏只跑一个计步，其他任务全部挂起
+		if(time_count_flag == 1 && resume_flag == 0)//从正常状态到屏幕超时，熄屏只跑一个计步，其他任务全部挂起
 		{
 			// 挂起显示的任务，惟独保留�?个计步任�?
 			switch(current_page) {
-        case PAGE_HOME:    vTaskSuspend(TaskHandle_FirstPage_Clock); break;
-        case PAGE_MENU:    vTaskSuspend(TaskHandle_Menu); break;
-        case PAGE_SETTING: vTaskSuspend(TaskHandle_Setting); break;
-        case PAGE_SETTIME: vTaskSuspend(TaskHandle_SetTime); break;
-        case PAGE_STOPWATCH: vTaskSuspend(TaskHandle_Stopwatch); break;
-        case PAGE_DINO:    vTaskSuspend(TaskHandle_Dino); break;
-        case PAGE_FLASH:   vTaskSuspend(TaskHandle_Flash); break;
-				case PAGE_MUSIC:   vTaskSuspend(TaskHandle_Music); break;
+        case PAGE_HOME:    		vTaskSuspend(TaskHandle_FirstPage_Clock); break;
+        case PAGE_MENU:    		vTaskSuspend(TaskHandle_Menu); break;
+        case PAGE_SETTING: 		vTaskSuspend(TaskHandle_Setting); break;
+        case PAGE_SETTIME: 		vTaskSuspend(TaskHandle_SetTime); break;
+        case PAGE_STOPWATCH: 	vTaskSuspend(TaskHandle_Stopwatch); break;
+        case PAGE_DINO:    		vTaskSuspend(TaskHandle_Dino); break;
+        case PAGE_FLASH:   		vTaskSuspend(TaskHandle_Flash); break;
+				case PAGE_MUSIC:   		vTaskSuspend(TaskHandle_Music); break;
+				case PAGE_BLUEREMOTE: vTaskSuspend(TaskHandle_BlueRemote); break;
         default: break;
 														}
 				OLED_Clear();
@@ -543,14 +574,14 @@ void Task_PageManager(void *argument)
 			time_count_s = 0;
 			time_count_ms  = 0;
 			
-			// #1.是从“熄屏，只有计步任务在运行�?�中被触�?
+			// #1.是从“熄屏，只有计步任务在运行中被触�?
 			if(resume_flag == 1)
 			{
 				/*判断是否抬腕*//*暂改*/
 				if(MPU6050_Gesture_IsWristRaise() == 0)//未检测到抬腕 
 				{
 					resume_flag = 0;//说明没恢复，不会再进入这个大if语块，相当于消除这个触发标志�?
-					time_count_flag = 1;//标志位手动恢复置�?
+					time_count_flag = 1;//标志位手动恢复置�?
 					continue;
 					/*上面两个标志位满足条件，直接跳到又进入一次任务挂起�?�熄屏只跑一个计步任�?*/
 				}
@@ -562,14 +593,15 @@ void Task_PageManager(void *argument)
 ////////////////				vTaskResume(TaskHandle_Step_Counting);/*注意：这里计步任务也要恢复，因为是从停机恢复�?*/
 				switch(current_page)
 				{
-					case PAGE_HOME:    vTaskResume(TaskHandle_FirstPage_Clock); break;
-					case PAGE_MENU:    vTaskResume(TaskHandle_Menu); break;
-					case PAGE_SETTING: vTaskResume(TaskHandle_Setting); break;
-					case PAGE_SETTIME: vTaskResume(TaskHandle_SetTime); break;
-					case PAGE_STOPWATCH: vTaskResume(TaskHandle_Stopwatch); break;
-					case PAGE_DINO:    vTaskResume(TaskHandle_Dino); break;
-					case PAGE_FLASH:   vTaskResume(TaskHandle_Flash); break;
-					case PAGE_MUSIC:   vTaskResume(TaskHandle_Music); break;
+					case PAGE_HOME:    		vTaskResume(TaskHandle_FirstPage_Clock); break;
+					case PAGE_MENU:    		vTaskResume(TaskHandle_Menu); break;
+					case PAGE_SETTING: 		vTaskResume(TaskHandle_Setting); break;
+					case PAGE_SETTIME: 		vTaskResume(TaskHandle_SetTime); break;
+					case PAGE_STOPWATCH: 	vTaskResume(TaskHandle_Stopwatch); break;
+					case PAGE_DINO:    		vTaskResume(TaskHandle_Dino); break;
+					case PAGE_FLASH:   		vTaskResume(TaskHandle_Flash); break;
+					case PAGE_MUSIC:   		vTaskResume(TaskHandle_Music); break;
+					case PAGE_BLUEREMOTE: vTaskResume(TaskHandle_BlueRemote); break;
 					default: break;
 				}
 			}
@@ -616,14 +648,16 @@ void Task_PageManager(void *argument)
 			 // 恢复之前挂起的任�?
 			vTaskResume(TaskHandle_Step_Counting);
 			switch(current_page) {
-        case PAGE_HOME:    vTaskResume(TaskHandle_FirstPage_Clock); break;
-        case PAGE_MENU:    vTaskResume(TaskHandle_Menu); break;
-        case PAGE_SETTING: vTaskResume(TaskHandle_Setting); break;
-        case PAGE_SETTIME: vTaskResume(TaskHandle_SetTime); break;
-        case PAGE_STOPWATCH: vTaskResume(TaskHandle_Stopwatch); break;
-        case PAGE_DINO:    vTaskResume(TaskHandle_Dino); break;
-        case PAGE_FLASH:   vTaskResume(TaskHandle_Flash); break;
-				case PAGE_MUSIC:   vTaskResume(TaskHandle_Music); break;
+        case PAGE_HOME:   		 vTaskResume(TaskHandle_FirstPage_Clock); break;
+        case PAGE_MENU:   		 vTaskResume(TaskHandle_Menu); break;
+        case PAGE_SETTING:		 vTaskResume(TaskHandle_Setting); break;
+        case PAGE_SETTIME:		 vTaskResume(TaskHandle_SetTime); break;
+        case PAGE_STOPWATCH:	 vTaskResume(TaskHandle_Stopwatch); break;
+        case PAGE_DINO:   		 vTaskResume(TaskHandle_Dino); break;
+        case PAGE_FLASH:  		 vTaskResume(TaskHandle_Flash); break;
+				case PAGE_MUSIC:  		 vTaskResume(TaskHandle_Music); break;
+				case PAGE_BLUEREMOTE:  vTaskResume(TaskHandle_BlueRemote); break;
+				
         default: break;
 			/*准备恢复亮屏*/
 				now_flag = 0;
@@ -667,6 +701,8 @@ void Task_PageManager(void *argument)
 															break;
 					case PAGE_MUSIC:     vTaskDelete(TaskHandle_Music);
 															break;
+					case PAGE_BLUEREMOTE: vTaskDelete(TaskHandle_BlueRemote);
+															break;
 					default:
 															break;
 				}
@@ -677,22 +713,24 @@ void Task_PageManager(void *argument)
 				// #3.打开当前页面
 				switch(target_page)
 				{
-					case PAGE_HOME: 	  xTaskCreate( FirstPage_Clock,"Task_FirstPage_Clock", 128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_FirstPage_Clock);
-															break;
-					case PAGE_MENU:    	xTaskCreate( Menu,"Task_Menu",128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Menu);
-															break;
-					case PAGE_SETTING:  xTaskCreate( SettingPage, "Task_SettingPage",128*2, NULL, (osPriority_t) osPriorityNormal + 1, &TaskHandle_Setting);
-															break;
-					case PAGE_SETTIME:  xTaskCreate( SetTime,"Task_SetTime",128*3,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_SetTime);
-															break;
-					case PAGE_STOPWATCH:xTaskCreate( stopwatch,"Task_stopwatch",128*3,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Stopwatch); 
-															break;
-					case PAGE_DINO:     xTaskCreate( dinopage,"Task_dinopage", 128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Dino);
-															break;
-					case PAGE_FLASH:    xTaskCreate( flashpage,"Task_flashpage",128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Flash);
-															break;
-					case PAGE_MUSIC:    xTaskCreate( musicpage,"Task_musicpage",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Music);
-															break;
+					case PAGE_HOME: 	   xTaskCreate( FirstPage_Clock,"Task_FirstPage_Clock", 128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_FirstPage_Clock);
+															 break;
+					case PAGE_MENU:    	 xTaskCreate( Menu,"Task_Menu",128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Menu);
+															 break;
+					case PAGE_SETTING:   xTaskCreate( SettingPage, "Task_SettingPage",128*2, NULL, (osPriority_t) osPriorityNormal + 1, &TaskHandle_Setting);
+															 break;
+					case PAGE_SETTIME:   xTaskCreate( SetTime,"Task_SetTime",128*3,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_SetTime);
+															 break;
+					case PAGE_STOPWATCH: xTaskCreate( stopwatch,"Task_stopwatch",128*3,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Stopwatch); 
+															 break;
+					case PAGE_DINO:      xTaskCreate( dinopage,"Task_dinopage", 128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Dino);
+															 break;
+					case PAGE_FLASH:     xTaskCreate( flashpage,"Task_flashpage",128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Flash);
+															 break;
+					case PAGE_MUSIC:     xTaskCreate( musicpage,"Task_musicpage",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Music);
+															 break;
+					case PAGE_BLUEREMOTE:xTaskCreate( gyro_remote_page,"Task_gyro_remote_page",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_BlueRemote);
+														 	 break;
 					
 					default:
 															break;
@@ -769,6 +807,7 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
+  MX_DMA_Init();
   MX_RTC_Init();
   MX_ADC1_Init();
   MX_TIM2_Init();
@@ -1011,9 +1050,6 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     HAL_IncTick();
   }
   /* USER CODE BEGIN Callback 1 */
-  if (htim->Instance == TIM2) {
-    My_TIM2_Handle();
-  }
 	
 	if (htim->Instance == TIM3) {
     My_TIM3_IRQHandler();

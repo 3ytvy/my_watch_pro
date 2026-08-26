@@ -1,0 +1,94 @@
+================================================================
+陀螺仪遥控页面（PAGE_GRADIENTER）集成改动清单
+================================================================
+说明：
+  - 本清单是"回头做页面集成"时的改动提醒，沿用原 4-switch 结构（先不重构）。
+  - 当前阶段先做蓝牙模块（Blue_Remote.c），本页集成稍后做。
+  - 页面号：PAGE_GRADIENTER = 9（HOME~MUSIC 为 1~8）。
+  - 核心依赖：ball_x / ball_y 全局量（MPU6050_Calculate_Task 写，
+    gyro_remote_UI 读来画图、Blue_Send_Task 读来发送）。
+
+----------------------------------------------------------------
+【1】public.h
+----------------------------------------------------------------
+1) 页面号定义处加：
+     PAGE_GRADIENTER = 9
+2) 全局量声明处加（供跨文件读 ball_x/ball_y）：
+     extern int16_t ball_x, ball_y;
+
+----------------------------------------------------------------
+【2】main.c —— 任务句柄声明区
+----------------------------------------------------------------
+在其它 TaskHandle_XXX 旁加：
+     TaskHandle_t TaskHandle_GyroRemote;
+
+----------------------------------------------------------------
+【3】main.c —— Task_PageManager 四个 switch
+----------------------------------------------------------------
+(以下均沿用现有 switch 写法，照葫芦画瓢加 case)
+
+A) 删除 switch（切走当前页时）：
+     case PAGE_GRADIENTER:
+         vTaskDelete(TaskHandle_GyroRemote);
+         vTaskResume(TaskHandle_Step_Counting);   // ★关键：退出恢复计步
+         break;
+
+B) 创建 switch（切入目标页时）：
+     case PAGE_GRADIENTER:
+         xTaskCreate(gyro_remote_page, "GyroRemote", 128*3, NULL,
+                     (osPriority_t)osPriorityNormal + 1, &TaskHandle_GyroRemote);
+         break;
+
+C) 挂起 switch（亮屏超时熄屏时）：
+     case PAGE_GRADIENTER:
+         vTaskSuspend(TaskHandle_GyroRemote);
+         break;
+
+D) 恢复 switch（三处：key_irq 恢复 / resume_flag==1 / resume_flag==2 或 into_stop）：
+     每处都加：
+     case PAGE_GRADIENTER:
+         vTaskResume(TaskHandle_GyroRemote);
+         break;
+
+----------------------------------------------------------------
+【4】Menu.c —— 页面任务函数 gyro_remote_page
+----------------------------------------------------------------
+由原 Gradienter()/level_UI() 注释代码改造为 FreeRTOS 任务：
+  - 入口：vTaskSuspend(TaskHandle_Step_Counting)   // 防 MPU 总线冲突
+          Blue_PowerOn(); Blue_Init(); Blue_Connect();
+          创建 MPU6050_Calculate_Task（写 ball_x/ball_y）
+          创建 Blue_Send_Task（后台读 ball_x/ball_y 发送）
+  - 循环：Key_GetNum() 处理按键
+          短按确认键 = 发送当前 [X,Y]（或切发送中/暂停）
+          长按确认键(≥2s) = 退出页面
+          OLED 清屏 → level_UI()（画圆+气泡，用 ball_x/ball_y）→ 显示 [X,Y] → Update
+  - 退出：由 Task_PageManager 删任务，自身不 return；计步恢复在【3-A】做
+
+----------------------------------------------------------------
+【5】Menu.c —— 滑动菜单入口
+----------------------------------------------------------------
+菜单图标数组/映射（menuFlag 1~7 扩到 8）加一项：
+  图标 → PAGE_GRADIENTER（陀螺仪遥控）
+
+----------------------------------------------------------------
+【6】Blue_Remote.c / Blue_Remote.h —— 蓝牙模块（当前阶段做）
+----------------------------------------------------------------
+实现（详见《蓝牙模块设计方案.md》）：
+  Blue_PowerOn / Blue_PowerOff      // 断电式供电控制
+  Blue_Init                         // AT 模式：设 ROLE=1、绑车 MAC、波特
+  Blue_Connect                      // 状态机+重连，返回 1/0（已有 MAX_RETRY=5 雏形）
+  Blue_Disconnect
+  Blue_Send(buf,len)                // 透传发送（非阻塞/带超时）
+  Blue_Send_Task                    // 后台任务：读 ball_x/ball_y → 组帧 → Blue_Send
+MPU6050_Calculate_Task             // 算 ball_x/ball_y 写全局（可与 4 合并或独立）
+
+----------------------------------------------------------------
+【7】提交策略
+----------------------------------------------------------------
+  - 阶段一先提交：蓝牙模块 + 本清单（main.c 暂不动页面结构）。
+  - 阶段二再开分支做【1】~【5】页面集成，单独提交。
+  - 两件事分开，便于回退。
+
+================================================================
+回头照【1】→【5】勾完即完成页面集成；【6】是现在就要搞的。
+================================================================

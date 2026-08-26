@@ -1,0 +1,119 @@
+================================================================
+uart_base 最底层串口收发模块 —— 示例代码（参考用，非工程源码）
+================================================================
+
+0. 这层是干什么的
+----------------------------------------------------------------
+HC-05（蓝牙）和 ESP8266（WiFi）底层都是"往一个 UART 收发字节"。
+这层把「硬件 UART（USART1...）」和「软串口（用 GPIO 比特翻转）」统一成一个接口，
+上层（蓝牙 / WiFi 模块）只管调用 uart_send / uart_recv，不关心底下是哪种物理串口。
+
+分层（从上到下）：
+    应用层（陀螺仪遥控页等）
+        ↓ 调用
+    Blue_Remote.c / ESP8266.c     ← AT 指令 + 协议（第二层）
+        ↓ 调用
+    uart_base.c                   ← 本文件示例（最底层：字节收发）
+
+好处：之前没定的「BT 接 USART1 还是软串口 PB15」被这一层抽象掉了，
+      换串口只改一行端口配置，第二层代码一行不用动。
+
+
+1. 端口抽象：把「硬件 UART」和「软串口」藏进一个结构体
+----------------------------------------------------------------
+typedef struct {
+    UART_HandleTypeDef *hw;                 // 硬件 UART 句柄；软串口时填 NULL
+    GPIO_TypeDef *tx_port; uint16_t tx_pin; // 软串口 TX 脚（如 PB15）
+    GPIO_TypeDef *rx_port; uint16_t rx_pin; // 软串口 RX 脚（乐谱模式才用）
+    uint32_t baud;                          // 波特率，如 9600
+    // 后期可加： SemaphoreHandle_t lock;    // 同端口 发/收 互斥锁
+} uart_port_t;
+
+
+2. 发送（核心）：硬件走 HAL，软串口走比特翻转
+----------------------------------------------------------------
+// 微秒延时：工程里已有 MyDelay.c 的 delay_us；软串口靠它掐位宽
+extern void delay_us(uint32_t us);
+
+// 软串口：阻塞式发一个字节（8N1，LSB 先出）
+static void soft_uart_tx_byte(const uart_port_t *p, uint8_t b)
+{
+    uint32_t bit = 1000000 / p->baud;        // 每 bit 微秒数，9600≈104us
+    // 起始位（低）
+    HAL_GPIO_WritePin(p->tx_port, p->tx_pin, GPIO_PIN_RESET);
+    delay_us(bit);
+    for (int i = 0; i < 8; i++) {
+        HAL_GPIO_WritePin(p->tx_port, p->tx_pin,
+                          (b & 1) ? GPIO_PIN_SET : GPIO_PIN_RESET);
+        b >>= 1;
+        delay_us(bit);
+    }
+    // 停止位（高）
+    HAL_GPIO_WritePin(p->tx_port, p->tx_pin, GPIO_PIN_SET);
+    delay_us(bit);
+}
+
+// 统一发送接口：上层只调这个
+int uart_send(uart_port_t *p, const void *data, int len)
+{
+    if (p == NULL || data == NULL || len <= 0) return -1;
+    if (p->hw != NULL) {
+        // 硬件 UART：直接 HAL
+        return HAL_UART_Transmit(p->hw, (uint8_t*)data, len, 100);
+    } else {
+        // 软串口：逐字节比特翻转
+        const uint8_t *d = (const uint8_t*)data;
+        for (int i = 0; i < len; i++) soft_uart_tx_byte(p, d[i]);
+        return len;
+    }
+}
+
+
+3. 接收（后期要有，先留骨架）
+----------------------------------------------------------------
+int uart_recv(uart_port_t *p, void *buf, int len, int timeout_ms)
+{
+    if (p->hw != NULL) {
+        return HAL_UART_Receive(p->hw, (uint8_t*)buf, len, timeout_ms);
+    } else {
+        // 软串口 RX 需要定时器捕获沿，较复杂；先留空，乐谱模式再做
+        return -1;
+    }
+}
+
+
+4. 上层怎么用（以蓝牙为例）
+----------------------------------------------------------------
+// 在 Blue_Remote.c 里定义一个端口实例：
+static uart_port_t bt_port = {
+    .hw     = NULL,                 // 用软串口
+    .tx_port = GPIOB, .tx_pin = GPIO_PIN_15,   // PB15 发
+    .baud   = 9600,
+};
+
+// 初始化时把 TX 脚配成推挽输出（CubeMX 或 MX_GPIO_Init 里加）：
+//   GPIO_InitStruct.Pin  = GPIO_PIN_15;
+//   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+//   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+// 发送车控数据（ball_x/ball_y 是全局量，由 MPU6050_Calculate_Task 写）：
+char frame[32];
+int n = snprintf(frame, sizeof(frame), "X=%d,Y=%d\n", ball_x, ball_y);
+uart_send(&bt_port, frame, n);     // 底层自动走软串口 PB15
+
+// ESP8266 同理，换个端口实例（比如走硬件串口 USART1）：
+//   static uart_port_t wifi_port = { .hw = &huart1, .baud = 115200 };
+//   uart_send(&wifi_port, "AT+CIPSEND=5\r\n", 13);
+
+
+5. 三个坑（先记住，不阻塞起步）
+----------------------------------------------------------------
+1) RX 也要有 uart_recv：WiFi 必须读回包（OK / +IPD），HC-05 收反馈/乐谱也靠它。
+2) 同一端口「发 AT」和「读回包」不能穿插 → 后期给每个端口加一把互斥锁。
+3) 先用阻塞式 HAL_UART_Transmit 跑通；想不阻塞再换 DMA / 中断。
+
+
+================================================================
+注：本文件是设计参考示例，请勿直接当工程源码编译；
+    真正落地时按你工程的句柄名 / 引脚 / 工程结构微调即可。
+================================================================

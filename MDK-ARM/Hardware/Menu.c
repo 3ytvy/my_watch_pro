@@ -12,6 +12,11 @@
 #include "public.h"
 #include "step_counting.h"
 
+#include "Blue_Remote.h"
+
+
+#include "math.h"
+
 
 
 /*自加*/
@@ -25,6 +30,8 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "queue.h"
+
+#include "public.h"
 
 
 /*引自main.c的函数-------------------------------------------------------------------------*/
@@ -746,26 +753,28 @@ void Menu(void *argument)
 			}
 			
 			
+			
+
 						/*确定是按下“确认”后的 辨别跳转*/
-				if(menu_flag_temp==1)
-				{
-					/*back_to_home_flag = 1;	注意：这个还没用别的替代*/
-					/*向页面管理队列写数据*/
-					My_Send_Task_Queue(PAGE_HOME);
-					ScreenOff_Permit = 0;
-				}
-				else if(menu_flag_temp==2)
-				{
-					/*向页面管理队列写数据*/
-					My_Send_Task_Queue(PAGE_STOPWATCH);
-					ScreenOff_Permit = 1;
-				}
-				else if(menu_flag_temp==3)
-				{
-					/*向页面管理队列写数据*/
-					My_Send_Task_Queue(PAGE_FLASH);
-					ScreenOff_Permit = 1;
-				}
+			if(menu_flag_temp==1)
+			{
+				/*back_to_home_flag = 1;	注意：这个还没用别的替代*/
+				/*向页面管理队列写数据*/
+				My_Send_Task_Queue(PAGE_HOME);
+				ScreenOff_Permit = 0;
+			}
+			else if(menu_flag_temp==2)
+			{
+				/*向页面管理队列写数据*/
+				My_Send_Task_Queue(PAGE_STOPWATCH);
+				ScreenOff_Permit = 1;
+			}
+			else if(menu_flag_temp==3)
+			{
+				/*向页面管理队列写数据*/
+				My_Send_Task_Queue(PAGE_FLASH);
+				ScreenOff_Permit = 1;
+			}
 				else if(menu_flag_temp==4)
 				{
 					/*向页面管理队列写数据*/
@@ -781,8 +790,8 @@ void Menu(void *argument)
 				else if(menu_flag_temp==6)
 				{
 					/*向页面管理队列写数据*/
-//					My_Send_Task_Queue(PAGE_MUSIC);
-//					ScreenOff_Permit = 1;
+					My_Send_Task_Queue(PAGE_BLUEREMOTE);
+					ScreenOff_Permit = 1;
 				}
 				
 				
@@ -1505,155 +1514,6 @@ void flashpage(void *argument)
 
 
 
-
-
-
-///*MPU6050数据处理-------------------------------------------------------------------------*/
-
-////MPU6050 6轴原始数据
-//int16_t ax, ay,az;   // 加速度计
-//int16_t gx, gy, gz; // 陀螺仪
-
-////姿态角
-//float Pitch= 0;  // 俯仰角：上下倾斜  ↑↓
-//float Roll= 0;  // 翻滚角：左右倾斜  ←→
-//float Yaw= 0;  // 偏航角：水平旋转
-
-
-////互补滤波参数
-//float a=0.9;        //互补滤波系数
-//float Delta_t=0.005;	//采样周期
-
-//float roll_g,pitch_g,yaw_g;//陀螺仪解算的欧拉角
-//float roll_a,pitch_a;//加速度计算的欧拉角
-
-//double Pi=3.1415927;
-
-
-////计算欧拉角的函数
-//void MPU6050_Calculate(void)
-//{
-//	Delay_ms(5);
-//	MPU6050_GetData(&ax,&ay,&az,&gx,&gy,&gz);
-//	
-//	//通过陀螺仪解算欧拉角
-//	roll_g=Roll+(float)gx*Delta_t;
-//	pitch_g=Pitch+(float)gy*Delta_t;
-//	yaw_g=Yaw+(float)gz*Delta_t;
-
-//	//通过加速度计解算欧拉角
-//	pitch_a=atan2((-1)*ax,az)*180/Pi;
-//	roll_a=atan2(ay,az)*180/Pi;
-//	
-//	//通过互补滤波器进行数据融合
-//	Roll=a*roll_g+(1-a)*roll_a;
-//	Pitch=a*pitch_g+(1-a)*pitch_a;
-//	Yaw=a*yaw_g;
-//	
-//}
-
-///*-------------------------------------------------------------------------MPU6050数据处理*/
-
-
-
-///*水平仪UI--------------------------------------------------------------------------------*/
-
-//void level_UI(void)
-//{
-//	MPU6050_Calculate();
-//	OLED_DrawCircle(64,32,30,0);//大圆圈
-//	OLED_DrawCircle(64,32,31,0);//大圆圈
-
-//	
-//	//数学圆方程来解决小球运动自然性问题
-//	
-//	//逻辑：
-//	//		当小球的坐标在圆框以外，即dist_sq > 28*28 时
-//	//		圆框半径30，实心小球半径2，所以30-2=28
-//	//		小球坐标改用由现在小球实际位置（可以在圆框外）ball_x和ball_y来计算这个位置相对圆心的角度
-//	//		利用这个角度，用圆框半径和这个角度用三角函数配合
-//	//		通过三角函数的简单计算便可以得到“在圆框外的小球这时在圆框上的投影”
-//	//		利用这个“投影”便可以实现贴边的效果
-//	
-//	//小球原始坐标（未限制）
-//	int16_t ball_x = 64 - Roll;
-//	int16_t ball_y = 32 + Pitch;
-
-//	//圆心(64,32)，圆框的半径是30
-//	//这两个是小球到圆心的距离
-//	int16_t dx = ball_x - 64;
-//	int16_t dy = ball_y - 32;
-
-//	//计算到圆心距离的平方
-//	int32_t dist_sq = dx*dx + dy*dy;
-
-//	//如果超出边界，就把小球“贴”在圆边上
-//	if (dist_sq > 28*28)
-//	{
-//		//计算角度
-//		float angle = atan2(dy, dx);
-
-//		//重新计算小球位置（贴在边缘）
-//		ball_x = 64 + 28 * cos(angle);
-//		ball_y = 32 + 28 * sin(angle);
-//	}
-
-//	//画小球
-//	OLED_DrawCircle(ball_x, ball_y, 4, 1);
-//	
-//}
-
-///*--------------------------------------------------------------------------------水平仪UI*/
-
-
-
-
-
-///*水平仪UI界面光标控制函数----------------------------------------------------------------*/
-
-//int Gradienter(void)
-//{
-//	//刚进来这些要先清零，否则板子倾斜无法动弹
-//	ax=0;
-//	ay=0;
-//	az=0;  
-//	gx=0;
-//	gy=0;
-//	gz=0; 
-//	Pitch = 0;   // 复位俯仰角
-//	Roll = 0;    // 复位翻滚角
-//	Yaw = 0;
-//	roll_g=0;
-//	pitch_g=0;
-//	yaw_g=0;
-//	roll_a=0;
-//	pitch_a=0;
-//	MPU6050_Init();
-//		
-//	while(1)
-//	{
-//		KeyNum=Key_GetNum();
-//		if(KeyNum==3)//按下确认键
-//		{
-//			OLED_Clear();
-//			OLED_Update();
-//			
-//			return 0;
-//		}	
-//	OLED_Clear();
-//	level_UI();
-//	OLED_Update();
-//	}
-
-//}
-
-///*----------------------------------------------------------------水平仪UI界面光标控制函数*/
-
-
-
-
-
-
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2113,5 +1973,223 @@ void musicpage(void *argument)
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////
                                                                                                            
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/*MPU6050数据处理-------------------------------------------------------------------------*/
+
+//MPU6050 6轴原始数据
+int16_t ax, ay,az;   // 加速度计
+int16_t gx, gy, gz; // 陀螺仪
+
+//姿态角
+float Pitch= 0;  // 俯仰角：上下倾斜  ↑↓
+float Roll= 0;  // 翻滚角：左右倾斜  ←→
+float Yaw= 0;  // 偏航角：水平旋转
+
+
+//互补滤波参数
+float a=0.9;        //互补滤波系数
+float Delta_t=0.005;	//采样周期
+
+float roll_g,pitch_g,yaw_g;//陀螺仪解算的欧拉角
+float roll_a,pitch_a;//加速度计算的欧拉角
+
+double Pi=3.1415927;
+
+
+struct ball_coord pos; 	// 存放小球坐标的结构体 定义（分配内存）
+
+
+void MPU6050_Calculate_Task(void *argument)
+{
+	
+
+	while(1)
+	{
+		MPU6050_GetData(&ax,&ay,&az,&gx,&gy,&gz);
+		
+		/* 1. 计算欧拉角的函数 */
+		
+		//通过陀螺仪解算欧拉角
+		roll_g=Roll+(float)gx*Delta_t;
+		pitch_g=Pitch+(float)gy*Delta_t;
+		yaw_g=Yaw+(float)gz*Delta_t;
+	
+		//通过加速度计解算欧拉角
+		pitch_a=atan2((-1)*ax,az)*180/Pi;
+		roll_a=atan2(ay,az)*180/Pi;
+		
+		//通过互补滤波器进行数据融合
+		Roll=a*roll_g+(1-a)*roll_a;
+		Pitch=a*pitch_g+(1-a)*pitch_a;
+		Yaw=a*yaw_g;
+		
+		
+		
+		/* 2. 计算坐标 */
+		
+		//数学圆方程来解决小球运动自然性问题
+		
+		//逻辑：
+		//		当小球的坐标在圆框以外，即dist_sq > 28*28 时
+		//		圆框半径30，实心小球半径2，所以30-2=28
+		//		小球坐标改用由现在小球实际位置（可以在圆框外）ball_x和ball_y来计算这个位置相对圆心的角度
+		//		利用这个角度，用圆框半径和这个角度用三角函数配合
+		//		通过三角函数的简单计算便可以得到“在圆框外的小球这时在圆框上的投影”
+		//		利用这个“投影”便可以实现贴边的效果
+		
+		//小球原始坐标（未限制）
+		int16_t ball_x = 64 - Roll;	// 函数局部变量 ball_x
+		int16_t ball_y = 32 + Pitch;	// 函数局部变量 ball_y
+	
+		//圆心(64,32)，圆框的半径是30
+		//这两个是小球到圆心的距离
+		pos.ball_x = ball_x - 64;
+		pos.ball_y = ball_y - 32;
+	
+		//计算到圆心距离的平方
+		int32_t dist_sq = pos.ball_x*pos.ball_x + pos.ball_y*pos.ball_y;	
+		
+		//如果超出边界，就把小球“贴”在圆边上
+		if (dist_sq > 28*28)
+		{
+			//计算角度
+			float angle = atan2(pos.ball_y, pos.ball_x);
+	
+			//重新计算小球位置（贴在边缘）
+			pos.ball_x = 64 + 28 * cos(angle);
+			pos.ball_y = 32 + 28 * sin(angle);
+		}
+		
+		
+		/*
+		pos.ball_x 是小球实时的 X 坐标
+		pos.ball_y 是小球实时的 Y 坐标
+		*/
+		
+		
+		
+		//RTOS延时
+		vTaskDelay(pdMS_TO_TICKS(10));
+		
+	}
+	
+	
+}
+
+/*-------------------------------------------------------------------------MPU6050数据处理*/
+
+
+
+
+/*陀螺仪遥控器UI--------------------------------------------------------------------------------*/
+
+void gyro_remote_UI(void)
+{
+	OLED_DrawCircle(64,32,30,0);//大圆圈
+	OLED_DrawCircle(64,32,31,0);//大圆圈
+
+	//画小球
+	OLED_DrawCircle(ball_x, ball_y, 4, 1);
+	
+
+}
+
+/*--------------------------------------------------------------------------------陀螺仪遥控器UI*/
+
+
+
+//辅助函数：给存放MPU6050的量的值清零
+void help_clean_value(void)
+{
+	ax=0;ay=0;az=0;  gx=0;gy=0;gz=0; 
+	Pitch = 0; Roll = 0;Yaw = 0;
+	roll_g=0;pitch_g=0;yaw_g=0;roll_a=0;pitch_a=0;
+}
+
+
+
+/*陀螺仪遥控器UI界面光标控制函数（任务函数）----------------------------------------------------------------*/
+
+TaskHandle_t Blue_Send_Task_Handle;	// 蓝牙发送任务的任务句柄
+
+void gyro_remote_page(void *argument)
+{
+	/* 挂起计步任务 */
+	vTaskSuspend(TaskHandle_Step_Counting);
+	
+	//刚进来这些要先清零，否则板子倾斜无法动弹
+	help_clean_value();
+	
+	/* 函数局部变量 */
+	QueueHandle_t Queue_BlueSend;		// 蓝牙接收队列的队列句柄（局部变量，退出这个任务函数后就释放）	
+
+	TaskHandle_t MPU6050_Calculate_Task_Handle;	// MPU6050陀螺仪计算任务的任务句柄
+	
+	// 创建MPU6050陀螺仪计算任务（后台计算）
+	xTaskCreate(MPU6050_Calculate_Task,"MPU6050_Calculate",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&MPU6050_Calculate_Task_Handle);
+
+	
+	while(1)
+	{
+		KeyNum=Key_GetNum();
+		if(KeyNum==3)//按下确认键
+		{
+			
+			if(Blue_Connect())	//进行蓝牙连接 	（成功 - 1		失败	- 0）
+			{
+				// 蓝牙连接成功：创建蓝牙发送任务，后台发送控制信号
+				xTaskCreate(Blue_Send_Task,"Blue_Send",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&Blue_Send_Task_Handle);
+				// 创建蓝牙接收队列 
+				Queue_BlueSend = xQueueCreate(10,sizeof(uint8_t));	
+				
+				OLED_Clear();
+				OLED_Update();
+				// （未写） 短暂显示“蓝牙连接成功”
+			}	
+		}
+		if(0)	// （未写）退出本页的逻辑
+		{
+			// 恢复计步任务
+			vTaskResume(TaskHandle_Step_Counting);
+			
+			// 退出
+			//给页面管理队列写数据
+			My_Send_Task_Queue(PAGE_MENU);
+			ScreenOff_Permit = 0;
+			
+		}
+		
+
+		OLED_Clear();
+		
+		gyro_remote_UI();	// 进入页面UI
+		
+		OLED_Update();
+		
+		//RTOS延时
+		vTaskDelay(pdMS_TO_TICKS(10));
+	}
+
+}
+
+/*----------------------------------------------------------------陀螺仪遥控器UI界面光标控制函数（任务函数）*/
+
+
+
 
 

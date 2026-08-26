@@ -12,6 +12,7 @@ extern uint8_t flash_power;//手电筒亮度
 
 
 
+
 void Menu_Init(void);
 void Show_Clock_UI(void);
 
@@ -35,9 +36,15 @@ void stopwatch(void *argument);
 void dinopage(void *argument);
 void flashpage(void *argument);
 void musicpage(void *argument);
+void gyro_remote_page(void *argument);
 
 
 
 void My_TIM3_IRQHandler(void);
+
+
+
+
+extern struct ball_coord pos;	// 小球坐标的结构体 声明
 
 #endif

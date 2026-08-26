@@ -1214,6 +1214,16 @@
               <FileType>5</FileType>
               <FilePath>.\Hardware\lift_int.h</FilePath>
             </File>
+            <File>
+              <FileName>Blue_Remote.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Blue_Remote.c</FilePath>
+            </File>
+            <File>
+              <FileName>Blue_Remote.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Blue_Remote.h</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>

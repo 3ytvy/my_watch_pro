@@ -11,6 +11,7 @@
 #define PAGE_DINO        6    // 小恐龙
 #define PAGE_FLASH       7    // 手电筒
 #define PAGE_MUSIC       8    // 音乐
+#define PAGE_BLUEREMOTE  9    // 蓝牙遥控
 
 
 // ========================
@@ -21,6 +22,13 @@ typedef struct {
     int16_t y;
     int16_t z;
 }axis_info_t;
+
+
+struct ball_coord
+{
+	int8_t ball_x;
+	int8_t ball_y;
+};
 
 
 

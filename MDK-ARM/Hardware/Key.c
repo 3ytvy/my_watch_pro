@@ -5,34 +5,6 @@ extern uint8_t key_open_flag;/*引自main.c*/
 uint8_t Key_Num;
 int press_time;
 
-/**
-  * 函    数：按键初始化
-  * 参    数：无
-  * 返 回 值：无
-	*	说		明：CUBEMX已自动生成引脚初始化函数
-  */
-//void Key_Init(void)
-//{
-//	/*开启时钟*/
-//	RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOB, ENABLE);		//开启GPIOB的时钟
-//	RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA, ENABLE);	
-//	
-//	/*GPIO初始化*/
-//	GPIO_InitTypeDef GPIO_InitStructure;
-//	GPIO_InitStructure.GPIO_Mode = GPIO_Mode_IPU;
-//	GPIO_InitStructure.GPIO_Pin = GPIO_Pin_1;
-//	GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
-//	GPIO_Init(GPIOB, &GPIO_InitStructure);						//将PB1引脚初始化为上拉输入
-
-//	GPIO_InitStructure.GPIO_Mode = GPIO_Mode_IPU;
-//	GPIO_InitStructure.GPIO_Pin = GPIO_Pin_4|GPIO_Pin_6;
-//	GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
-//	GPIO_Init(GPIOA, &GPIO_InitStructure);
-
-//}
-
-
-
 
 
 //函数：检测PB1、PA6、PA4的端口，返回对应的状态值
