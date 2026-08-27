@@ -2052,12 +2052,14 @@ void MPU6050_Calculate_Task(void *argument)
 		//		通过三角函数的简单计算便可以得到“在圆框外的小球这时在圆框上的投影”
 		//		利用这个“投影”便可以实现贴边的效果
 		
+		/* （未写）此处逻辑待重新理顺 */
+		
 		//小球原始坐标（未限制）
 		int16_t ball_x = 64 - Roll;	// 函数局部变量 ball_x
 		int16_t ball_y = 32 + Pitch;	// 函数局部变量 ball_y
 	
 		//圆心(64,32)，圆框的半径是30
-		//这两个是小球到圆心的距离
+		//这两个是小球到圆心的距离	
 		pos.ball_x = ball_x - 64;
 		pos.ball_y = ball_y - 32;
 	
@@ -2104,7 +2106,7 @@ void gyro_remote_UI(void)
 	OLED_DrawCircle(64,32,31,0);//大圆圈
 
 	//画小球
-	OLED_DrawCircle(ball_x, ball_y, 4, 1);
+	OLED_DrawCircle(pos.ball_y, pos.ball_x, 4, 1);
 	
 
 }
@@ -2123,12 +2125,19 @@ void help_clean_value(void)
 
 
 
-/*陀螺仪遥控器UI界面光标控制函数（任务函数）----------------------------------------------------------------*/
+
+
+
+
+/*陀螺仪遥控器任务（任务函数）----------------------------------------------------------------*/
 
 TaskHandle_t Blue_Send_Task_Handle;	// 蓝牙发送任务的任务句柄
 
 void gyro_remote_page(void *argument)
 {
+	#define MAX_RETRY 5	// 蓝牙连接最大重试次数
+	uint8_t retry = 0;	//蓝牙连接次数
+	
 	/* 挂起计步任务 */
 	vTaskSuspend(TaskHandle_Step_Counting);
 	
@@ -2136,9 +2145,7 @@ void gyro_remote_page(void *argument)
 	help_clean_value();
 	
 	/* 函数局部变量 */
-	QueueHandle_t Queue_BlueSend;		// 蓝牙接收队列的队列句柄（局部变量，退出这个任务函数后就释放）	
-
-	TaskHandle_t MPU6050_Calculate_Task_Handle;	// MPU6050陀螺仪计算任务的任务句柄
+	TaskHandle_t MPU6050_Calculate_Task_Handle;	// MPU6050陀螺仪计算任务的任务句柄（注意这是局部变量，存放于栈上）
 	
 	// 创建MPU6050陀螺仪计算任务（后台计算）
 	xTaskCreate(MPU6050_Calculate_Task,"MPU6050_Calculate",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&MPU6050_Calculate_Task_Handle);
@@ -2146,22 +2153,44 @@ void gyro_remote_page(void *argument)
 	
 	while(1)
 	{
+		OLED_Clear();
+		gyro_remote_UI();	// 显示UI
+		OLED_Update();
+		
 		KeyNum=Key_GetNum();
-		if(KeyNum==3)//按下确认键
+		if(KeyNum == 3)//按下确认键
 		{
-			
-			if(Blue_Connect())	//进行蓝牙连接 	（成功 - 1		失败	- 0）
+			if(!bt_connect)	// 只有"没连"才进入下面；已连就啥也不做，留在页面
 			{
-				// 蓝牙连接成功：创建蓝牙发送任务，后台发送控制信号
-				xTaskCreate(Blue_Send_Task,"Blue_Send",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&Blue_Send_Task_Handle);
-				// 创建蓝牙接收队列 
-				Queue_BlueSend = xQueueCreate(10,sizeof(uint8_t));	
+				while(retry < MAX_RETRY)
+				{
+					if(Blue_Connect())	// 进行蓝牙连接（成功 - 1	失败	- 0）
+					{
+						// 蓝牙连接成功：创建蓝牙发送任务，后台发送控制信号
+						xTaskCreate(Blue_Send_Task,"Blue_Send",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&Blue_Send_Task_Handle);
+						OLED_Clear();
+						break;
+						// （未写） 短暂显示“蓝牙连接成功”
+					}
+					// 如果没有连接成功（没有进入if内层），就会运行到此
+					retry++;
+					vTaskDelay(pdMS_TO_TICKS(300));	// 阻塞300ms再去重新连接
+				}
 				
-				OLED_Clear();
-				OLED_Update();
-				// （未写） 短暂显示“蓝牙连接成功”
+				// 如果while循环结束（可能是连接成功被break到此，也可能是5次重连都没成功），就会运行到此
+				if(retry >= MAX_RETRY) // 这就是全部重连都失败
+				{
+					// （未写） 短暂显示“蓝牙连接失败，请检查”
+					// 退出返回菜单页面
+					retry = 0;	// 重试次数先归零
+					vTaskResume(TaskHandle_Step_Counting);	// 恢复计步任务
+					My_Send_Task_Queue(PAGE_MENU);	//给页面管理队列写数据
+					ScreenOff_Permit = 0;
+				}
 			}	
 		}
+	
+		
 		if(0)	// （未写）退出本页的逻辑
 		{
 			// 恢复计步任务
@@ -2171,23 +2200,17 @@ void gyro_remote_page(void *argument)
 			//给页面管理队列写数据
 			My_Send_Task_Queue(PAGE_MENU);
 			ScreenOff_Permit = 0;
-			
+
 		}
 		
 
-		OLED_Clear();
-		
-		gyro_remote_UI();	// 进入页面UI
-		
-		OLED_Update();
-		
 		//RTOS延时
 		vTaskDelay(pdMS_TO_TICKS(10));
 	}
 
 }
 
-/*----------------------------------------------------------------陀螺仪遥控器UI界面光标控制函数（任务函数）*/
+/*----------------------------------------------------------------陀螺仪遥控器任务（任务函数）*/
 
 
 

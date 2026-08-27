@@ -10,6 +10,8 @@
 
 #include <stdio.h> 
 
+#include <string.h>
+
 
 extern struct ball_coord pos; 
 
@@ -22,6 +24,18 @@ static uint8_t bt_rx_buf[BT_RX_BUF_LEN];	// DMA接收缓冲	（存在于内存�
 
 static volatile uint8_t bt_tx_busy = 0;	// DMA发送忙标志，防两帧打架
 static uint8_t  bt_connect = 0; // 连接状态
+
+
+// 串口的接收和发送调用HAL库的硬件UART1的API函数，并且配合DMA
+// 蓝牙的数据帧通过调用硬件串口的接收和发送实现
+/* 逻辑：
+				硬件串口UART1连接蓝牙外设模块
+				AT部分 - 串口给蓝牙模块发送指令，对蓝牙模块进行启动/配置/连接等操作
+				透传部分 - 蓝牙模块已经连接后，通过串口直接进行数据的透传
+*/
+
+
+
 
 
 // 私有函数声明
@@ -43,8 +57,8 @@ static uint8_t Blue_Build_Frame(struct ball_coord *pos)
 
 
 
-/*串口接收（任务函数）----------------------------------------------------------------*/
-
+/*蓝牙接收（任务函数）----------------------------------------------------------------*/
+//作用：蓝牙接收乐谱
 int Blue_Recive(void *argument)
 {
 	// （未写）
@@ -52,13 +66,11 @@ int Blue_Recive(void *argument)
 }
 
 
-/*----------------------------------------------------------------串口接收（任务函数）*/
+/*----------------------------------------------------------------蓝牙接收（任务函数）*/
 
 
 
 
-
-TaskHandle_t Blue_Send_Task_Handle;	// 蓝牙发送任务的任务句柄
 
 /*蓝牙遥控发送（任务函数）----------------------------------------------------------------*/
 // 作用：持续自动发送 pos 的坐标值（持续自动 20Hz 上报坐标）
@@ -82,6 +94,30 @@ void Blue_Send_Task(void *argument)
 }
 
 /*----------------------------------------------------------------蓝牙遥控发送（任务函数）*/
+
+
+
+
+/*辅助函数：AT配置串口发送函数：阻塞发+等“OK”----------------------------------------------------------------*/
+// 参数：const char *cmd - 待传入的AT指令（字符串）
+static int HC05_SendAT(const char *cmd)
+{
+	uint8_t tx[32];
+	uint8_t rx[16];
+	int len = snprintf((char*)tx,sizeof(tx),"%s\r\n",cmd);
+	if(HAL_UART_Transmit(&huart1,tx,len,100) != HAL_OK){return 0;}	// 阻塞，带超时，确保发完
+	if(HAL_UART_Receive(&huart1,rx,4,200) != HAL_OK){return 0;}	// 阻塞收回包，带超时
+	/* return 0;就是 发送/回收 失败的意思，作为函数的返回值返回给上一层（调用本函数的），这个返回值（0）就是错误码 */
+	/* 预期收到：“O K \r \n”，一共4个字节 */
+	
+	return(strstr((char*)rx, "OK") != NULL);	// 判断回收包“OK”，若判断成功便返回 成功码 1
+	/* 使用strstr函数实现的这个代码实际含义：rx 缓冲区（回收包内容）是否严格匹配 "OK" */	
+}
+
+
+
+
+/*----------------------------------------------------------------辅助函数：AT配置串口发送函数：阻塞发+等“OK”*/
 
 
 
@@ -110,16 +146,34 @@ int Blue_Connect(void)
 	#define MAX_RETRY 5 // 重连最大次数定义（本函数内）
 	uint8_t retry = 0;	// 重连次数变量（局部变量）
 	
+
+	huart1.Init.BaudRate = 38400;	// AT模式要求串口波特率改为38400
+	HAL_UART_Init(&huart1);
 	
+	/* （未完成）拉高 KEY 脚：蓝牙模块进入 AT 模式 */
+	HAL_GPIO_WritePin(KEY_PORT,KEY_PIN,GPIO_PIN_SET); // 拉高 KEY 脚
+	HC05_SendAT("AT+RESET");	// 复位，进入AT模式
 	
-	/* （未写）蓝牙连接 */
+	/* （未完成）蓝牙连接 */
+	HC05_SendAT("AT+ROLE=1");	// 把HC-05配置成 从角色
+	char at_buf[32] = "AT+BIND=";
+	char *cmd = strcat(at_buf,Car_Blue_ADDR);
+	HC05_SendAT(cmd);	// 设置绑定蓝牙地址为小车的蓝牙地址
 	
-	
-	/* （未写）重连机制 */
+		/* （未写）重连机制 */
 	if(0)
 	{
 		return 0;	// 蓝牙连接失败
 	}
+	
+	
+	
+	HAL_GPIO_WritePin(KEY_PORT,KEY_PIN,GPIO_PIN_RESET);; // 拉低 KEY 脚
+	HC05_SendAT("AT+RESET");	// 复位，进入透传模式
+	
+	huart1.Init.BaudRate = 9600;	// 透传模式要求串口波特率改为9600
+	HAL_UART_Init(&huart1);
+
 	
 
 	/* 执行到此，蓝牙连接成功 */
