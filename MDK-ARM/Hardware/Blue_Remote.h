@@ -4,6 +4,8 @@
 int Blue_Connect(void);
 
 
+extern uint8_t  bt_connect;	// 连接状态
+
 
 #endif
 

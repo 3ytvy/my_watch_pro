@@ -23,7 +23,7 @@ static uint8_t bt_tx_buf[BT_TX_BUF_LEN];	// DMA发送缓冲	（存在于内存�
 static uint8_t bt_rx_buf[BT_RX_BUF_LEN];	// DMA接收缓冲	（存在于内存的堆里）
 
 static volatile uint8_t bt_tx_busy = 0;	// DMA发送忙标志，防两帧打架
-static uint8_t  bt_connect = 0; // 连接状态
+uint8_t  bt_connect = 0; // 连接状态
 
 
 // 串口的接收和发送调用HAL库的硬件UART1的API函数，并且配合DMA
@@ -127,8 +127,6 @@ static int HC05_SendAT(const char *cmd)
 	return(strstr((char*)rx, "OK") != NULL);	// 判断回收包“OK”，若判断成功便返回 成功码 1
 	/* 使用strstr函数实现的这个代码实际含义：rx 缓冲区（回收包内容）是否严格匹配 "OK" */	
 }
-
-
 
 
 /*----------------------------------------------------------------辅助函数：AT配置串口发送函数：阻塞发+等“OK”*/

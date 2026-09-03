@@ -36,9 +36,14 @@ typedef struct {
 extern void delay_us(uint32_t us);
 
 // 软串口：阻塞式发一个字节（8N1，LSB 先出）
+// 参数： 
+//		p - 端口抽象结构体
+//		b - 要发送的字节
 static void soft_uart_tx_byte(const uart_port_t *p, uint8_t b)
 {
-    uint32_t bit = 1000000 / p->baud;        // 每 bit 微秒数，9600≈104us
+    uint32_t bit = 1000000 / p->baud;      // 每bit发送所需的微秒数
+	/* 每 bit 微秒数，9600≈104us		1000000us / Baud = 每bit发送所需的微秒数 */
+	
     // 起始位（低）
     HAL_GPIO_WritePin(p->tx_port, p->tx_pin, GPIO_PIN_RESET);
     delay_us(bit);
@@ -50,11 +55,18 @@ static void soft_uart_tx_byte(const uart_port_t *p, uint8_t b)
     }
     // 停止位（高）
     HAL_GPIO_WritePin(p->tx_port, p->tx_pin, GPIO_PIN_SET);
+	
     delay_us(bit);
 }
 
+
+
 // 统一发送接口：上层只调这个
-int uart_send(uart_port_t *p, const void *data, int len)
+// 参数：
+//		p - 端口抽象结构体
+//		data - 所需发送的数据
+//		len - 数据的字节数
+int uart_send(puart_port_t *p, const void *data, int len)
 {
     if (p == NULL || data == NULL || len <= 0) return -1;
     if (p->hw != NULL) {
@@ -73,10 +85,12 @@ int uart_send(uart_port_t *p, const void *data, int len)
 ----------------------------------------------------------------
 int uart_recv(uart_port_t *p, void *buf, int len, int timeout_ms)
 {
-    if (p->hw != NULL) {
+    if (p->hw != NULL)	// NULL为软串口，否则为硬件串口
+	{
         return HAL_UART_Receive(p->hw, (uint8_t*)buf, len, timeout_ms);
+		/* 将硬件串口接收到的数据返回 */
     } else {
-        // 软串口 RX 需要定时器捕获沿，较复杂；先留空，乐谱模式再做
+        // （未写）软串口 RX 需要定时器捕获沿，较复杂；先留空，乐谱模式再做
         return -1;
     }
 }

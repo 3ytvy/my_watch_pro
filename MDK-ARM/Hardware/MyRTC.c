@@ -1,6 +1,7 @@
 #include "stm32f1xx_hal.h"
 #include "rtc.h"
 #include "time.h"
+#include "queue.h"
 
 extern RTC_HandleTypeDef hrtc;
 
@@ -18,23 +19,28 @@ VBAT 不需要在 CubeMX 里点开关，也不需要你写代码开启！
 VBAT 是硬件自动的
 */
 
+
+/* RTC的本质就是一个靠VBAT供电的定时器（外加其他比如闹钟寄存器这样的集训期） */
+
 /*
-RTC的本质就是一个计数器
-它还有多个备份寄存器
+在备份域（Backup Domain）里有多个备份寄存器
 亦即BKP_DRx
 用HAL_RTCEx_BKUPRead()函数从指定的RTC备份数据寄存器读取数据
 用HAL_RTCEx_BKUPWrite()函数将数据写入指定的RTC备份寄存器里去
 */
 
+/*
+BKP 备份寄存器 和 RTC 是【两个独立功能模块】，但是它们被打包放在同一个「备份域（Backup Domain）」里面，共用 VBAT 后备电源、共用访问解锁机制
+*/
+
 void MyRTC_SetTime(void);
 void MyRTC_Init_Time(void);
 
-/*初次开启RTC，初始化RTC*/
+
+/*函数：初次开启RTC，初始化RTC-------------------------------------------------------------------------------*/
 void MyRTC_Init(void)
 {
-//	//开启后备区域访问
-//	PWR_BackupAccessCmd(ENABLE);
-	HAL_PWR_EnableBkUpAccess();//开启备份域访问权限（防止误写 BKP/RTC）
+	HAL_PWR_EnableBkUpAccess();//开启备份域访问权限（因为平时要防止误写 BKP/RTC，所以都是备份域这整个都是被锁起来的）
 
 
 	if(HAL_RTCEx_BKUPRead(&hrtc,RTC_BKP_DR1) != MYRTC_FLAG)//判断是否为初次开启RTC，如果是第一次开启，设置初始时间，写入记号
@@ -57,8 +63,14 @@ void MyRTC_Init(void)
 			MyRTC_SetTime();//给RTC设置时间（把 全局数组变量MyRTC_Time[]的内容 写入 RTC的counter里）
 	}
 }
+/*------------------------------------------------------------------------------函数初次开启RTC，初始化RTC-*/
 
-void MyRTC_Init_Time(void)//给RTC初始化时间（把 全局数组变量MyRTC_Time_Init[]的内容 写入 RTC的counter里）
+
+
+
+/*函数：给RTC初始化时间-----------------------------------------------------------------------------*/
+// （把 全局数组变量MyRTC_Time_Init[]的内容 写入 RTC的counter里）
+void MyRTC_Init_Time(void)
 {		
 	RTC_TimeTypeDef sTime={0};//定义HAL库要的结构体sTime
 	RTC_DateTypeDef dTime={0};//定义HAL库要的结构体dTime
@@ -74,9 +86,14 @@ void MyRTC_Init_Time(void)//给RTC初始化时间（把 全局数组变量MyRTC_
 	HAL_RTC_SetTime(&hrtc,&sTime,RTC_FORMAT_BIN);//RTC_FORMAT_BCD指的压缩码，RTC_FORMAT_BIN指的是直接填数字
 	HAL_RTC_SetDate(&hrtc,&dTime,RTC_FORMAT_BIN);
 }
+/*-----------------------------------------------------------------------------函数：给RTC初始化时间*/
 
 
-void MyRTC_SetTime(void)//给RTC设置时间（把 全局数组变量MyRTC_Time[]的内容 写入 RTC的counter里）
+
+
+/*函数：给RTC设置时间-----------------------------------------------------------------------------*/
+// （把 全局数组变量MyRTC_Time[]的内容 写入 RTC的counter里）
+void MyRTC_SetTime(void)
 {		
 	RTC_TimeTypeDef sTime={0};//定义HAL库要的结构体sTime
 	RTC_DateTypeDef dTime={0};//定义HAL库要的结构体dTime
@@ -92,10 +109,12 @@ void MyRTC_SetTime(void)//给RTC设置时间（把 全局数组变量MyRTC_Time[
 	HAL_RTC_SetTime(&hrtc,&sTime,RTC_FORMAT_BIN);//RTC_FORMAT_BCD指的压缩码，RTC_FORMAT_BIN指的是直接填数字
 	HAL_RTC_SetDate(&hrtc,&dTime,RTC_FORMAT_BIN);
 }
+/*-----------------------------------------------------------------------------函数：给RTC设置时间*/
 
 
-
-void MyRTC_ReadTime(void)//读取RTC时间（读取 RTC的counter 到 全局数组变量MyRTC_Time[]里）
+/*函数：读取RTC时间-----------------------------------------------------------------------------*/
+// （读取 RTC的counter 到 全局数组变量MyRTC_Time[]里）
+void MyRTC_ReadTime(void)
 {	
 	RTC_TimeTypeDef sTime={0};//定义HAL库要的结构体sTime
 	RTC_DateTypeDef dTime={0};//定义HAL库要的结构体dTime
@@ -111,9 +130,11 @@ void MyRTC_ReadTime(void)//读取RTC时间（读取 RTC的counter 到 全局数�
 	MyRTC_Time[5] = sTime.Seconds;
 	MyRTC_Time[6] = dTime.WeekDay;
 }
+/*-----------------------------------------------------------------------------函数：读取RTC时间*/
 
 
-/*外部调用的改时间函数*/
+
+/*函数：外部调用的改时间函数-----------------------------------------------------------------------------*/
 /*
 		参		数：uint8_t i				MyRTC_Time[]数组索引：0 - 年 | 1 - 月 | 2 - 日 | 3 - 时 | 4 - 分 | 5 - 秒 | 6 - 周几
 							uint8_t flag		加减标志位 flag=1:往上加1，flag=0往下减1
@@ -132,4 +153,62 @@ void Change_RTC_Time(uint8_t i,uint8_t flag)
 	}
 	MyRTC_SetTime();	
 }
+/*-----------------------------------------------------------------------------函数：外部调用的改时间函数*/
 
+
+
+
+/* 序列化定义：
+DR2：[15]  [14] [13] [12] [11] [10] [9] [8] [7]  [6] [5] [4] [3] [2] [1] [0]
+														↓		 └-------┬--------┘	  └---------┬---------┘
+												 enabled		   hours	   			  		minutes
+
+DR3：[15] [14] [13] [12] [11] [10] [9] [8] [7] [6] [5] [4] [3] [2] [1] [0]
+																			     			↓	  └---------┬---------┘		
+																							recur 			 seconds
+也就是：
+	BKP的DR2/DR3的位布局：
+	DR2 = [bit12:enabled][bit6~10:hours][bit0~5:minutes]
+	DR3 = [bit7:recur][bit0~5:seconds]
+*/	
+
+AlarmConfig_t g_alarm;	// 实例化得到 g_alarm 结构体（存放于 SRAM 中）
+/* 通过 配置页面 或者 初开机反序列化读取 这两种方式来写g_alarm */
+SnoozeState_t snooze;		// 实例化得到 snooze 结构体（存放于 SRAM 中）
+/* 通过在响铃页面进行写 snooze 结构体 */
+
+
+/*函数：闹钟配置序列化存进DR2/DR3寄存器-----------------------------------------------------------------------------*/
+// 序列化：g_alarm（结构体） → DR2/DR3
+void Alarm_Save(void)
+{
+	uint16_t dr2 = ((g_alarm.enabled	 & 0x1)   << 12)
+								|((g_alarm.hours  	 & 0x1F)  << 6)
+								|((g_alarm.minutes   & 0x3F));
+	
+	uint16_t dr3 = ((g_alarm.recur	 	 & 0x1)   << 7)
+								|((g_alarm.seconds 	 & 0x3F));
+	
+	HAL_RTCEx_BKUPWrite(&hrtc,RTC_BKP_DR2,dr2);
+	HAL_RTCEx_BKUPWrite(&hrtc,RTC_BKP_DR3,dr3);
+}
+
+/*-----------------------------------------------------------------------------函数：闹钟配置序列化存进DR2/DR3寄存器*/
+
+
+/*函数：反序列化从DR2/DR3寄存器得到闹钟配置-----------------------------------------------------------------------------*/
+// 反序列化：DR2/DR3 → g_alarm（结构体）
+void Alarm_Load(void)
+{
+	uint16_t dr2 = HAL_RTCEx_BKUPRead(&hrtc,RTC_BKP_DR2);
+	uint16_t dr3 = HAL_RTCEx_BKUPRead(&hrtc,RTC_BKP_DR3);
+	
+	g_alarm.enabled = (dr2 >> 12) & 0x1;
+	g_alarm.hours		= (dr2 >> 6)	& 0x1F;
+	g_alarm.minutes	= (dr2)				& 0x3F;
+	
+	g_alarm.recur		= (dr3 >> 7)	& 0x1;
+	g_alarm.seconds	= (dr3)				& 0x3F;
+}
+
+/*-----------------------------------------------------------------------------函数：反序列化从DR2/DR3寄存器得到闹钟配置*/

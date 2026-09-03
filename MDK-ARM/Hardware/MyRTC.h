@@ -9,4 +9,7 @@ void MyRTC_ReadTime(void);
 
 void Change_RTC_Time(uint8_t i,uint8_t flag);
 
+void Alarm_Save(void);
+void Alarm_Load(void);
+
 #endif

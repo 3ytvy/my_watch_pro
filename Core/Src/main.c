@@ -37,7 +37,6 @@
 
 #include "public.h"
 #include "OLED.h"
-#include "public.h"
 #include "MyRTC.h"
 #include "AD.h"
 #include "Key.h"
@@ -133,9 +132,9 @@ uint8_t time_count_flag = 0;//决定是否要熄屏的标志位，页面管理�
 
 
 
-uint8_t now_flag = 0;//三个状�??
+uint8_t now_flag = 0;//三个状态
 /*
-三个状�?�：
+三个状态：
 显示任务、计步任务都在跑 			now_flag == 0
 熄屏，只有计步任务在运行			now_flag == 1
 进入停机											now_flag == 2
@@ -143,13 +142,13 @@ uint8_t now_flag = 0;//三个状�??
 
 uint8_t resume_flag = 0;//两种恢复方式
 /*
-状�?�：
-从�?�熄屏，只有计步任务在运行�?? �? 抬腕中断 恢复�? 正常状�??			resume_flag == 1
-从�?�停机�?? �? 抬腕中断 恢复�? 正常状�??													resume_flag == 2
+状态：
+从 熄屏，只有计步任务在运行的状态 抬腕中断 恢复到 正常状态				resume_flag == 1
+从 停机 													抬腕中断 恢复到 正常状态				resume_flag == 2
 */
 
 
-uint8_t key_irq = 0;//按键触发的，要从“熄屏，只有计步任务在运行�?�中恢复过来的标志位，在页面管理任务里轮询检�?
+uint8_t key_irq = 0;//按键触发的，要从“熄屏，只有计步任务在运行”中恢复过来的标志位，在页面管理任务里轮询检查
 
 
 
@@ -198,6 +197,8 @@ void key_irq_function(void)
 uint8_t first_open_flag = 1;//初次�?机标志位，防止按�?按键3�?机导致一�?机就跳转到菜单界面�??	1 - 初次�?�?
 void My_Init(void)
 {
+	extern QueueHandle_t Queue_Alarm_Manager;	// 闹钟管理队列的队列句柄
+	
 	HAL_GPIO_WritePin(GPIOB,GPIO_PIN_13,GPIO_PIN_SET);//弿机马上给CTL�?1
 	
 	ScreenOnTime = 5;
@@ -219,6 +220,10 @@ void My_Init(void)
 	uint8_t i = 'A';
 	
 	first_open_flag = 1;
+	
+	
+	Queue_Alarm_Manager = xQueueCreate(4,sizeof(AlarmMsg_t));	// 创建闹钟管理队列
+
 	
 	
 	// 关闭 PA4（EXTI4）�?�PA6（EXTI9_5）中�?
