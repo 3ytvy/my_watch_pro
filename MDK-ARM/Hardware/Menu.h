@@ -35,6 +35,8 @@ void Menu(void *argument);
 void stopwatch(void *argument);
 void dinopage(void *argument);
 void flashpage(void *argument);
+void Alarm_Set_UI(void *argument);
+void Alarm_Ring(void *argument);
 void musicpage(void *argument);
 void gyro_remote_page(void *argument);
 
@@ -46,5 +48,9 @@ void My_TIM3_IRQHandler(void);
 
 
 extern struct ball_coord pos;	// 小球坐标的结构体 声明
+
+
+void Alarm_Manager(void *argument);
+
 
 #endif

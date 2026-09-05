@@ -5,7 +5,7 @@
 #include "queue.h"
 
 
-typedef enum={
+typedef enum{
 	PAGE_HOME   = 1,     // 首页
 	PAGE_MENU,           // 菜单
 	PAGE_SETTING,        // 设置
@@ -15,8 +15,8 @@ typedef enum={
 	PAGE_FLASH,          // 手电筒
 	PAGE_MUSIC,          // 音乐
 	PAGE_BLUEREMOTE,     // 蓝牙遥控
-	PAGE_ALARM_RING,
-	PAGE_ALARM_SET,
+	PAGE_ALARM_RING,		 // 闹钟响铃页
+	PAGE_ALARM_SET,			 // 闹钟配置页
 }PAGE_NUM
 
 
@@ -100,19 +100,15 @@ struct ball_coord
 // 用于给闹钟管理队列的队列消息，用结构体类型（这个结构体大小就固定5字节）
 /*
   各命令怎么填这张"表"：
-  ┌────────────┬────────┬──────┬─────┬─────┬──────────┐
-  │    命令    │  cmd   │  b0  │ b1  │ b2  │    b3    │
-  ├────────────┼────────┼──────┼─────┼─────┼──────────┤
-  │ CMD_APPLY  │ SET    │ 时   │ 分  │ 秒  │ 循环类型 │
-  ├────────────┼────────┼──────┼─────┼─────┼──────────┤
-  │ CMD_SNOOZE │ SNOOZE │ 分钟 │ —   │ —   │ —        │
-  ├────────────┼────────┼──────┼─────┼─────┼──────────┤
-  │ CMD_FIRED  │ FIRED  │ —    │ —   │ —   │ —        │
-  └────────────┴────────┴──────┴─────┴─────┴──────────┘
+  ┌────────────┬─────────┐
+  │    命令    │  cmd    │
+  ├────────────┼─────────┤
+  │ CMD_SNOOZE │ SNOOZE  │
+  ├────────────┼─────────┤
+  │ CMD_FIRED  │ FIRED   │
+  └────────────┴─────────┘
   ┌────────────┬──────────────┬────────────────────────┬─────────────────────────────────────────────────────────────┐
   │    命令    │     来源     │          含义          │                    Alarm_Manager 做什么                     │
-  ├────────────┼──────────────┼────────────────────────┼─────────────────────────────────────────────────────────────┤
-  │ CMD_APPLY  │ 配置页"保存" │ 配置变了，请应用       │ g_alarm.enabled? 是→算触发+SetAlarm_IT；否→DeactivateAlarm  │
   ├────────────┼──────────────┼────────────────────────┼─────────────────────────────────────────────────────────────┤
   │ CMD_SNOOZE │ 响铃页"贪睡" │ 设一个                 │ SetAlarm_IT(now+分钟) 一次性                                │
   │            │              │ now+分钟的临时闹钟     │                                                             │
@@ -123,18 +119,13 @@ struct ball_coord
 */
 // 命令字枚举定义
 typedef enum {
-    CMD_APPLY = 0,
-    CMD_SNOOZE,
+    CMD_SNOOZE = 0,
 		CMD_FIRED,
 }AlarmCmd_t;
 
 // 定义给闹钟管理队列的队列消息的结构体
 typedef struct{
 	uint8_t cmd;	// 自定义命令字：CMD_APPLY / CMD_FIRED / CMD_SNOOZE
-	uint8_t b0;	// CMD_APPLY→时；	CMD_SNOOZE→贪睡分钟数
-	uint8_t b1;	// CMD_APPLY→分
-	uint8_t b2;	// CMD_APPLY→秒
-	uint8_t b3;	// CMD_APPLY→循环类型（0=一次,1=每天）
 }AlarmMsg_t;
 
 
@@ -170,7 +161,7 @@ typedef struct
 typedef struct
 {
 	uint8_t active;					// 当前 ALR（闹钟寄存器）挂的是不是“贪睡临时闹钟”
-	uint8_t for_recurring;	// 这次贪睡是否针对循环闹钟
+	uint8_t for_recurring;	// 这次贪睡是否针对循环闹钟（0非，1是）
 }SnoozeState_t;
 
 

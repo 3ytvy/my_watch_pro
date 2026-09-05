@@ -1424,31 +1424,31 @@ void flashpage(void *argument)
 		//判断按下哪个键（在亮屏情况下）
 		if(KeyNum != 0 && now_flag == 0)
 		{
-			//亮屏计时手动复零
-				time_count_ms = 0;
-				time_count_s = 0;
-		if(KeyNum==1)//上一项
-		{
-			flash_Flag--;
-			if(flash_Flag<=0)
-				{
-				flash_Flag=2;
-				}
-		}
-		else if(KeyNum==2)//下一项
+				//亮屏计时手动复零
+					time_count_ms = 0;
+					time_count_s = 0;
+			if(KeyNum==1)//上一项
 			{
-				flash_Flag++;
-				if(flash_Flag>=3)
+				flash_Flag--;
+				if(flash_Flag<=0)
+					{
+					flash_Flag=2;
+					}
+			}
+			else if(KeyNum==2)//下一项
 				{
-					flash_Flag=1;
+					flash_Flag++;
+					if(flash_Flag>=3)
+					{
+						flash_Flag=1;
+					}
 				}
-			}
-		else if(KeyNum==3)//确认
-			{	
-				OLED_Clear();//清屏准备跳转页面
-				OLED_Update();	
-				flash_Flag_Temp=flash_Flag;
-			}
+			else if(KeyNum==3)//确认
+				{	
+					OLED_Clear();//清屏准备跳转页面
+					OLED_Update();	
+					flash_Flag_Temp=flash_Flag;
+				}
 		}
 			
 				//按下确认键以后
@@ -2212,14 +2212,11 @@ void gyro_remote_page(void *argument)
 /*
 功能：
 		阻塞等待接收队列，
-		（闹钟配置类：来自闹钟配置页面）|	收到 {CMD_SET, 时间, 循环类型}   → 算下次触发时间 → HAL_RTC_SetAlarm_IT → 写 BKP 持久化
 		（贪睡设置，来自响铃页）				|	收到 {CMD_SNOOZE, 分钟}          → 设一个 now+分钟的"一次性"闹钟
 		（闹钟响起，来自 RTC 闹钟中断） |	收到 {CMD_FIRED}                 → 通知页面管理器切到响铃页；按循环类型决定要不要重设 ALR
 		
   ┌────────────┬──────────────┬────────────────────────┬─────────────────────────────────────────────────────────────┐
   │    命令    │     来源     │          含义          │                    Alarm_Manager 做什么                     │
-  ├────────────┼──────────────┼────────────────────────┼─────────────────────────────────────────────────────────────┤
-  │ CMD_APPLY  │ 配置页"保存" │ 配置变了，请应用       │ g_alarm.enabled? 是→算触发+SetAlarm_IT；否→DeactivateAlarm  │
   ├────────────┼──────────────┼────────────────────────┼─────────────────────────────────────────────────────────────┤
   │ CMD_SNOOZE │ 响铃页"贪睡" │ 设一个                 │ SetAlarm_IT(now+分钟) 一次性                                │
   │            │              │ now+分钟的临时闹钟     │                                                             │
@@ -2229,6 +2226,7 @@ void gyro_remote_page(void *argument)
   └────────────┴──────────────┴────────────────────────┴─────────────────────────────────────────────────────────────┘
 */
 QueueHandle_t Queue_Alarm_Manager = NULL;	// 闹钟管理队列的队列句柄
+uint8_t snooze_time = 5;	// 存于SRAM的贪睡时长（已赋默认值）
 void Alarm_Manager(void *argument)
 {
 	AlarmMsg_t buffer;	// 实例化一个AlarmMsg_t结构体来存放队列读取到的信息
@@ -2238,32 +2236,70 @@ void Alarm_Manager(void *argument)
 		{
 			switch(buffer.cmd)
 			{
-				case CMD_APPLY:
-				/* 按g_alarm（存于SRAM中）的配置信息，去设置 RTC 的闹钟寄存器 */
-				;
-				break;
-				
 				case CMD_SNOOZE:
 				/* 来自 响铃页 按了“贪睡”，所以要设置一个贪睡的对应的对 RTC 的闹钟寄存器的配置和对snooze这个结构体的信息配置 */
-				;
+				/* 调用 MyRTC.c 的 Alarm_SetSnooze 函数去设置贪睡闹钟 */
+				Alarm_SetSnooze(snooze_time);
 				break;
 				
 				case CMD_FIRED:
-				/* 来自 RTC 中断：结合snooze结构体（存在于SRAM）来判断是来自哪种中断 ①循环闹钟 ②一次性闹钟 ③循环闹钟的贪睡到时 ④ 一次性闹钟的贪睡到时*/
+				/* 来自 RTC 中断：结合snooze结构体（存在于SRAM）来判断是来自哪种中断 ①循环闹钟 ②一次性闹钟 ③循环闹钟的贪睡到时 ④一次性闹钟的贪睡到时*/
 				/* 知道是什么类型的中断，进行对应的对 RTC 的闹钟寄存器的配置和对snooze结构体的信息配置 */
-				;
+				
+				// 不管是什么类型的中断，都切换到响铃页
+				My_Send_Task_Queue(PAGE_ALARM_RING);
+				ScreenOff_Permit = 1;
+				
 				break;
 
 
 			}
 		}
-	
+	 
 	}
 }
 
 
 
 /*-------------------------------------------------------------------------任务：闹钟管理任务（一开机就后台运行）*/
+
+
+/*函数：给Queue_Alarm_Manager队列发送队列信息（非中断）--------------------------------------------------------------------*/
+void Send_Queue_Alarm_Manager(AlarmCmd_t cmd_to_send)
+{
+	AlarmMsg_t msg = {0};
+	msg.cmd = cmd_to_send;
+	xQueueSend(Queue_Alarm_Manager, &msg, 0);
+}
+
+/*--------------------------------------------------------------------函数：给Queue_Alarm_Manager队列发送队列信息（非中断）*/
+
+
+
+
+
+
+/*ALR闹钟时间到触发的中断的中断回调函数的实现-------------------------------------------------------------------------*/
+void HAL_RTC_AlarmAEventCallback(RTC_HandleTypeDef *hrtc)
+{
+	AlarmMsg_t msg = {0};
+	msg.cmd = CMD_FIRED;
+	
+	// 定义局部变量xHigherPriorityTaskWoken，是用于给portYIELD_FROM_ISR()函数，决定要不要切换任务（如果下面发送队列导致唤醒了比当前被打断的任务的优先级更高的任务）
+	BaseType_t xHigherPriorityTaskWoken = pdFALSE;
+	xQueueSendToBackFromISR(Queue_Alarm_Manager,&msg,&xHigherPriorityTaskWoken);
+	/*这个函数的第三个参数（输出参数）： 
+			1. 如果入队操作唤醒了比 “被打断的那个任务” 优先级更高的任务 → 标记为`pdTRUE`
+			2. 没有唤醒更高优先级任务 → 标记为`pdFALSE`*/
+	portYIELD_FROM_ISR( xHigherPriorityTaskWoken );
+	/* （如果下面发送队列导致唤醒了比当前被打断的任务的优先级更高的任务）
+		  pdTRUE`：中断退出后，立刻切到刚唤醒的高优先级任务。
+`			pdFALSE`：中断退出后，回到刚才被打断的任务继续跑，高优先级任务要等到下一次调度机会才跑。 */
+}
+
+/*-------------------------------------------------------------------------ALR闹钟时间到触发的中断的中断回调函数的实现*/
+
+
 
 
 
@@ -2316,7 +2352,8 @@ void Alarm_Set_UI(void *argument)
                         OLED_Clear(); OLED_Update();
                         My_Send_Task_Queue(PAGE_MENU);
                         ScreenOff_Permit = 0;
-                        return;
+											
+                        vTaskDelete(NULL); 	// 自杀
                     }
                     else if(alarm_cursor == 7)  // 返回（不保存：重新载入已存配置即等于取消本次修改）
                     {
@@ -2324,7 +2361,8 @@ void Alarm_Set_UI(void *argument)
                         OLED_Clear(); OLED_Update();
                         My_Send_Task_Queue(PAGE_MENU);
                         ScreenOff_Permit = 0;
-                        return;
+                        
+												vTaskDelete(NULL); 	// 自杀
                     }
                 }
             }
@@ -2393,6 +2431,8 @@ void Alarm_Set_UI(void *argument)
         else if(cur == 7)     OLED_ReverseArea(100, 54, 24, 12);
 
         OLED_Update();
+				
+				vTaskDelay(pdMS_TO_TICKS(50));
     }
 }
 
@@ -2405,9 +2445,16 @@ void Alarm_Set_UI(void *argument)
 /*函数：响铃页面UI-------------------------------------------------------------------------*/
 void Alarm_Ring_UI(void)
 {
+	/* ===================== 显示 UI ===================== */
+	OLED_Clear();
 	
+	// 1.（正中间）显示 闹铃图标
+	OLED_ShowChinese(48, 8, "闹钟");
+	// 2.（下面小字）显示“按确认键关闭，按其他键贪睡”
+	OLED_ShowChinese(24, 36, "确认键：关闭");
+	OLED_ShowChinese(24, 52, "其他键：贪睡");
 	
-	
+	OLED_Update();
 	
 }
 
@@ -2417,9 +2464,84 @@ void Alarm_Ring_UI(void)
 /*任务函数：响铃页面任务-------------------------------------------------------------------------*/
 void Alarm_Ring(void *argument)
 {
+	extern AlarmConfig_t g_alarm;
+	extern void Alarm_Apply(void);
+	extern void Snooze_Save(void);
+	extern void Alarm_Save(void);
+	extern SnoozeState_t snooze;
 	
+	// 开启蜂鸣器（待写，AI不用看这里）
 	
+	while(1)
+	{
+		// 显示响铃页 UI
+		Alarm_Ring_UI();
+		// 按键检测
+		KeyNum = Key_GetNum();
+		
+		// 熄屏（后台计步）情况下有按键被按下
+		if(KeyNum !=0 && now_flag == 1)
+		{
+			key_irq = 1;
+		}
+		// 亮屏情况下判断按下哪个键
+		if(KeyNum != 0 && now_flag == 0)
+		{
+			/* （待写）停止蜂鸣器 */
+			
+				//亮屏计时手动复零
+					time_count_ms = 0;
+					time_count_s = 0;
+			if(KeyNum == 1 || KeyNum == 2) // 上一项 或 下一项
+			{
+				Send_Queue_Alarm_Manager(CMD_SNOOZE);
+		
+				My_Send_Task_Queue(PAGE_MENU);
+				ScreenOff_Permit = 0;
+			}
+			else if(KeyNum == 3) // 确认 → 关闭闹钟
+			{
+				if(snooze.active)
+				{
+					if(snooze.for_recurring)	// ③循环闹钟的贪睡到时
+					{
+						snooze.active = 0;		// 贪睡结束，清除标记
+						Snooze_Save();
+						Alarm_Apply();			// 恢复循环闹钟（每日重新生效）
+					}
+					else	// ④一次性闹钟的贪睡到时
+					{
+						g_alarm.enabled = 0;	// 一次性闹钟到此结束
+						Alarm_Save();
+						snooze.active = 0;
+						Snooze_Save();
+						Alarm_Apply();			// 撤防 ALR
+					}
+				}
+				else // snooze.active == 0
+				{
+					if(g_alarm.recur == ALARM_DAILY)	// ①循环闹钟
+					{
+						// 循环闹钟：ALR 仍每日生效，无需处理
+					}
+					else	// ②一次性闹钟
+					{
+						g_alarm.enabled = 0;	// 一次性闹钟到此结束
+						Alarm_Save();
+						Alarm_Apply();			// 撤防 ALR
+					}
+				}
+				OLED_Clear(); OLED_Update();
+				My_Send_Task_Queue(PAGE_MENU);
+				ScreenOff_Permit = 0;
+				
+				vTaskDelete(NULL); 	// 自杀
+			}
+		}
+		vTaskDelay(pdMS_TO_TICKS(50));		
+	}
 }
+
 
 
 

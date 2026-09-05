@@ -119,6 +119,8 @@ TaskHandle_t TaskHandle_Flash;
 TaskHandle_t TaskHandle_Music;
 TaskHandle_t TaskHandle_BlueRemote;
 TaskHandle_t TaskHandle_My_LED_test;
+TaskHandle_t TaskHandle_Alarm_Set_UI;
+TaskHandle_t TaskHandle_Alarm_Ring;
 
 
 // 当前正在显示的页�?
@@ -132,9 +134,9 @@ uint8_t time_count_flag = 0;//决定是否要熄屏的标志位，页面管理�
 
 
 
-uint8_t now_flag = 0;//三个状态
+uint8_t now_flag = 0;//三个状�??
 /*
-三个状态：
+三个状�?�：
 显示任务、计步任务都在跑 			now_flag == 0
 熄屏，只有计步任务在运行			now_flag == 1
 进入停机											now_flag == 2
@@ -142,13 +144,13 @@ uint8_t now_flag = 0;//三个状态
 
 uint8_t resume_flag = 0;//两种恢复方式
 /*
-状态：
-从 熄屏，只有计步任务在运行的状态 抬腕中断 恢复到 正常状态				resume_flag == 1
-从 停机 													抬腕中断 恢复到 正常状态				resume_flag == 2
+状�?�：
+�? 熄屏，只有计步任务在运行的状�? 抬腕中断 恢复�? 正常状�??				resume_flag == 1
+�? 停机 													抬腕中断 恢复�? 正常状�??				resume_flag == 2
 */
 
 
-uint8_t key_irq = 0;//按键触发的，要从“熄屏，只有计步任务在运行”中恢复过来的标志位，在页面管理任务里轮询检查
+uint8_t key_irq = 0;//按键触发的，要从“熄屏，只有计步任务在运行�?�中恢复过来的标志位，在页面管理任务里轮询检�?
 
 
 
@@ -197,7 +199,7 @@ void key_irq_function(void)
 uint8_t first_open_flag = 1;//初次�?机标志位，防止按�?按键3�?机导致一�?机就跳转到菜单界面�??	1 - 初次�?�?
 void My_Init(void)
 {
-	extern QueueHandle_t Queue_Alarm_Manager;	// 闹钟管理队列的队列句柄
+	extern QueueHandle_t Queue_Alarm_Manager;	// 闹钟管理队列的队列句�?
 	
 	HAL_GPIO_WritePin(GPIOB,GPIO_PIN_13,GPIO_PIN_SET);//弿机马上给CTL�?1
 	
@@ -223,8 +225,9 @@ void My_Init(void)
 	
 	
 	Queue_Alarm_Manager = xQueueCreate(4,sizeof(AlarmMsg_t));	// 创建闹钟管理队列
-
 	
+	Alarm_Load();	// 反序列化给g_alarm写入存在BKP寄存器的值（g_alarm �? BKP 恢复�?
+	Snooze_Load();	// 反序列化从DR4寄存器得到贪睡状态snooze结构体（snooze �? BKP 恢复�?
 	
 	// 关闭 PA4（EXTI4）�?�PA6（EXTI9_5）中�?
 	NVIC_DisableIRQ(EXTI4_IRQn);     // PA4
@@ -383,12 +386,15 @@ void My_Main(void *argument)
 	/*创建页面总管队列*/
 	Queue_PageSwitch = xQueueCreate(10,sizeof(uint8_t));//创建页面总管队列
 	
-	/*创建计步任务*/
-	xTaskCreate(step_counting_function,"task_step_counting", 128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Step_Counting);
-	
 	//  创建页面总管任务（优先级24�?	//到freertos.c写给默认任务�?
   xTaskCreate(Task_PageManager, "Manager", 128, NULL, (osPriority_t) osPriorityNormal - 1, NULL);
 
+	// 创建闹钟管理任务
+  xTaskCreate(Alarm_Manager, "Alarm_Manager", 128, NULL, (osPriority_t) osPriorityNormal - 1, NULL);
+	
+	/*创建计步任务*/
+	xTaskCreate(step_counting_function,"task_step_counting", 128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Step_Counting);
+	
 	current_page = 0;//随便给个不是PAGE_XX的�??
 	
 	
@@ -687,30 +693,42 @@ void Task_PageManager(void *argument)
 			{
 	
 				// ==================== 统一切换流程 ====================
-				// #1. 删除【当前正在显示（current指向的）】的页面
-				switch(current_page)
+				// #1. 删除【当前正在显示（current指向的）】的页面 （如果接下来要切换到的是响铃页，那么当前页面挂起；如果接下来要切换到的是其他（不是响铃页），那么当前页面要删掉）
+if(target_page == PAGE_ALARM_RING)	// 如果接下来要切换到的是响铃页，那么当前页面挂起
+{
+		switch(current_page)
+		{
+				case PAGE_HOME:       vTaskSuspend(TaskHandle_FirstPage_Clock); break;
+				case PAGE_MENU:       vTaskSuspend(TaskHandle_Menu); break;
+				case PAGE_SETTING:    vTaskSuspend(TaskHandle_Setting); break;
+				case PAGE_SETTIME:    vTaskSuspend(TaskHandle_SetTime); break;
+				case PAGE_STOPWATCH:  vTaskSuspend(TaskHandle_Stopwatch); break;
+				case PAGE_DINO:       vTaskSuspend(TaskHandle_Dino); break;
+				case PAGE_FLASH:      vTaskSuspend(TaskHandle_Flash); break;
+				case PAGE_MUSIC:      vTaskSuspend(TaskHandle_Music); break;
+				case PAGE_BLUEREMOTE: vTaskSuspend(TaskHandle_BlueRemote); break;
+				default: break;
+		}
+}
+else	// 如果接下来要切换到的是其他（不是响铃页），那么当前页面要删掉
+{
+		switch(current_page)
 				{
-					case PAGE_HOME: 		vTaskDelete(TaskHandle_FirstPage_Clock);
-															break;
-					case PAGE_MENU:     vTaskDelete(TaskHandle_Menu);
-															break;
-					case PAGE_SETTING:  vTaskDelete(TaskHandle_Setting);
-															break;
-					case PAGE_SETTIME:  vTaskDelete(TaskHandle_SetTime);
-															break;
-					case PAGE_STOPWATCH: vTaskDelete(TaskHandle_Stopwatch);
-															break;
-					case PAGE_DINO:  		vTaskDelete(TaskHandle_Dino);
-															break;
-					case PAGE_FLASH:     vTaskDelete(TaskHandle_Flash);
-															break;
-					case PAGE_MUSIC:     vTaskDelete(TaskHandle_Music);
-															break;
-					case PAGE_BLUEREMOTE: vTaskDelete(TaskHandle_BlueRemote);
-															break;
-					default:
-															break;
+					case PAGE_HOME: 		   vTaskDelete(TaskHandle_FirstPage_Clock); break;
+					case PAGE_MENU:        vTaskDelete(TaskHandle_Menu); break;
+					case PAGE_SETTING:     vTaskDelete(TaskHandle_Setting); break;
+					case PAGE_SETTIME:     vTaskDelete(TaskHandle_SetTime); break;
+					case PAGE_STOPWATCH:   vTaskDelete(TaskHandle_Stopwatch); break;
+					case PAGE_DINO:  		   vTaskDelete(TaskHandle_Dino); break;
+					case PAGE_FLASH:       vTaskDelete(TaskHandle_Flash); break;
+					case PAGE_MUSIC:       vTaskDelete(TaskHandle_Music); break;
+					case PAGE_BLUEREMOTE:  vTaskDelete(TaskHandle_BlueRemote); break;
+					case PAGE_ALARM_SET:   vTaskDelete(TaskHandle_Alarm_Set_UI); break;
+					case PAGE_ALARM_RING:  vTaskDelete(TaskHandle_Alarm_Ring); break;
+					default: break;
 				}
+}
+
 				
 				// #2.更新当前页面�?
 				current_page = target_page;
@@ -736,6 +754,10 @@ void Task_PageManager(void *argument)
 															 break;
 					case PAGE_BLUEREMOTE:xTaskCreate( gyro_remote_page,"Task_gyro_remote_page",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_BlueRemote);
 														 	 break;
+					case PAGE_ALARM_SET: xTaskCreate(Alarm_Set_UI, "Task_Alarm_Set_UI", 128*2, NULL, (osPriority_t)osPriorityNormal + 1, &TaskHandle_Alarm_Set_UI);
+															 break;
+					case PAGE_ALARM_RING:xTaskCreate(Alarm_Ring, "Task_Alarm_Ring", 128*2, NULL, (osPriority_t)osPriorityNormal + 1, &TaskHandle_Alarm_Ring);
+															 break;
 					
 					default:
 															break;

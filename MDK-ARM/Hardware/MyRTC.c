@@ -113,7 +113,7 @@ void MyRTC_SetTime(void)
 
 
 /*函数：读取RTC时间-----------------------------------------------------------------------------*/
-// （读取 RTC的counter 到 全局数组变量MyRTC_Time[]里）
+// （读取 RTC 的 counter 到 全局数组变量 MyRTC_Time[] 里）
 void MyRTC_ReadTime(void)
 {	
 	RTC_TimeTypeDef sTime={0};//定义HAL库要的结构体sTime
@@ -158,7 +158,7 @@ void Change_RTC_Time(uint8_t i,uint8_t flag)
 
 
 
-/* 序列化定义：
+/* g_alarm 序列化定义：
 DR2：[15]  [14] [13] [12] [11] [10] [9] [8] [7]  [6] [5] [4] [3] [2] [1] [0]
 														↓		 └-------┬--------┘	  └---------┬---------┘
 												 enabled		   hours	   			  		minutes
@@ -172,13 +172,22 @@ DR3：[15] [14] [13] [12] [11] [10] [9] [8] [7] [6] [5] [4] [3] [2] [1] [0]
 	DR3 = [bit7:recur][bit0~5:seconds]
 */	
 
-AlarmConfig_t g_alarm;	// 实例化得到 g_alarm 结构体（存放于 SRAM 中）
-/* 通过 配置页面 或者 初开机反序列化读取 这两种方式来写g_alarm */
-SnoozeState_t snooze;		// 实例化得到 snooze 结构体（存放于 SRAM 中）
+/* snooze 序列化定义：
+DR4：[15] [14] [13] [12] [11] [10] [9] [8] [7] [6] [5] [4] [3] [2] [1]       [0]
+																			     		                    	↓	        ↓		
+																						                     	active  for_recurring
+也就是：
+	BKP的DR4的位布局：
+	DR4 = [bit0:active][bit1:for_recurring]
+*/	
+
+AlarmConfig_t g_alarm = {0};	// 实例化得到 g_alarm 结构体（存放于 SRAM 中）
+/* 通过 配置页面 或者 初开机反序列化读取（在main.c里的初始化函数里） 这两种方式来写g_alarm */
+SnoozeState_t snooze = {0};		// 实例化得到 snooze 结构体（存放于 SRAM 中）
 /* 通过在响铃页面进行写 snooze 结构体 */
 
 
-/*函数：闹钟配置序列化存进DR2/DR3寄存器-----------------------------------------------------------------------------*/
+/*函数：闹钟g_alarm配置序列化存进DR2/DR3寄存器-----------------------------------------------------------------------------*/
 // 序列化：g_alarm（结构体） → DR2/DR3
 void Alarm_Save(void)
 {
@@ -193,10 +202,10 @@ void Alarm_Save(void)
 	HAL_RTCEx_BKUPWrite(&hrtc,RTC_BKP_DR3,dr3);
 }
 
-/*-----------------------------------------------------------------------------函数：闹钟配置序列化存进DR2/DR3寄存器*/
+/*-----------------------------------------------------------------------------函数：闹钟g_alarm配置序列化存进DR2/DR3寄存器*/
 
 
-/*函数：反序列化从DR2/DR3寄存器得到闹钟配置-----------------------------------------------------------------------------*/
+/*函数：反序列化从DR2/DR3寄存器得到闹钟g_alarm配置-----------------------------------------------------------------------------*/
 // 反序列化：DR2/DR3 → g_alarm（结构体）
 void Alarm_Load(void)
 {
@@ -211,4 +220,107 @@ void Alarm_Load(void)
 	g_alarm.seconds	= (dr3)				& 0x3F;
 }
 
-/*-----------------------------------------------------------------------------函数：反序列化从DR2/DR3寄存器得到闹钟配置*/
+/*-----------------------------------------------------------------------------函数：反序列化从DR2/DR3寄存器得到闹钟g_alarm配置*/
+
+
+/*函数：贪睡状态snooze结构体序列化存进DR4寄存器-----------------------------------------------------------------------------*/
+// 序列化：snooze（结构体） → DR4
+// DR4 排放：bit0 = active(当前ALR是不是贪睡临时闹钟) ；bit1 = for_recurring(这次贪睡是否针对循环闹钟)
+void Snooze_Save(void)
+{
+	uint16_t dr4 = ((snooze.active        & 0x1) << 0)
+				|((snooze.for_recurring & 0x1) << 1);
+
+	HAL_RTCEx_BKUPWrite(&hrtc,RTC_BKP_DR4,dr4);
+}
+
+/*-----------------------------------------------------------------------------函数：贪睡状态snooze结构体序列化存进DR4寄存器*/
+
+
+
+
+
+/*函数：反序列化从DR4寄存器得到贪睡状态snooze结构体-----------------------------------------------------------------------------*/
+// 反序列化：DR4 → snooze（结构体）
+void Snooze_Load(void)
+{
+	uint16_t dr4 = HAL_RTCEx_BKUPRead(&hrtc,RTC_BKP_DR4);
+
+	snooze.active        = (dr4 >> 0) & 0x1;
+	snooze.for_recurring = (dr4 >> 1) & 0x1;
+}
+
+/*-----------------------------------------------------------------------------函数：反序列化从DR4寄存器得到贪睡状态snooze结构体
+
+
+
+
+
+/*辅助函数：把 ALR 设成 " 每日 hh:mm:ss 触发"--------------------------------------------*/
+static void help_RTC_Alarm_SetDaily(uint8_t hh, uint8_t mm, uint8_t ss)
+{
+	// （F103 只有一个 Alarm A）
+	/* F103 的 HAL库的RTC_AlarmTypeDef配置，默认就是循环 */
+	RTC_AlarmTypeDef sAlarm = {0};
+	HAL_RTC_DeactivateAlarm(&hrtc,RTC_ALARM_A);	// 先撤防（取消开启 ALR）
+	sAlarm.Alarm = RTC_ALARM_A;
+	sAlarm.AlarmTime.Hours	 = hh;
+	sAlarm.AlarmTime.Minutes = mm;
+	sAlarm.AlarmTime.Seconds = ss;
+
+	HAL_RTC_SetAlarm_IT(&hrtc, &sAlarm, RTC_FORMAT_BIN);
+}
+
+/*--------------------------------------------辅助函数：把 ALR 设成 " 每日 hh:mm:ss 触发"*/
+
+
+
+//函数：设置闹钟（将g_alarm的信息配置进ALR（闹钟寄存器））--------------------------------*/
+void Alarm_Apply(void)
+{
+	if(g_alarm.enabled)
+	{
+		help_RTC_Alarm_SetDaily(g_alarm.hours, g_alarm.minutes, g_alarm.seconds);
+	}
+	else
+	{
+		HAL_RTC_DeactivateAlarm(&hrtc, RTC_ALARM_A);
+	}
+}
+
+//--------------------------------函数：设置闹钟（将g_alarm的信息配置进ALR（闹钟寄存器））*/
+
+
+/*函数：设置一个贪睡闹钟-------------------------------------------------------------------*/
+void Alarm_SetSnooze(uint8_t minutes)
+{
+	/*--1.根据当前时间去配置贪睡闹钟（配置ALR）--*/
+			MyRTC_ReadTime();
+			uint8_t hh = MyRTC_Time[3];
+			uint8_t mm = MyRTC_Time[4] + minutes;
+			uint8_t ss = MyRTC_Time[5];
+			
+			// 防溢出
+			mm += ss / 60;	// 秒数除以60得到的余数
+			ss %= 60;
+			hh += mm / 60;
+			mm %= 60;
+			hh %= 24;
+			
+			// 设置一个闹钟（配置ALR）
+			help_RTC_Alarm_SetDaily(hh,mm,ss);
+	
+	/*--2.配置snooze--*/
+			snooze.active = 1;	// 标记：当前 ALR 挂的是“贪睡临时闹钟”
+			snooze.for_recurring = (g_alarm.recur == ALARM_DAILY);	// 标记：这次贪睡是否针对循环闹钟（0非，1是）
+	
+	/*--3.把snooze序列化写入BKP寄存器--*/
+			Snooze_Save();
+}
+
+/*-------------------------------------------------------------------函数：设置一个贪睡闹钟*/
+
+
+
+
+
