@@ -2348,21 +2348,18 @@ void Alarm_Set_UI(void *argument)
                     if(alarm_cursor <= 5)       edit_field = alarm_cursor; // 进入对应字段编辑
                     else if(alarm_cursor == 6)  // 保存
                     {
+												Alarm_Apply();
                         Alarm_Save();	// 序列化写入BKP寄存器
                         OLED_Clear(); OLED_Update();
-                        My_Send_Task_Queue(PAGE_MENU);
                         ScreenOff_Permit = 0;
-											
-                        vTaskDelete(NULL); 	// 自杀
+                        My_Send_Task_Queue(PAGE_MENU);
                     }
                     else if(alarm_cursor == 7)  // 返回（不保存：重新载入已存配置即等于取消本次修改）
                     {
                         Alarm_Load();	// 从BKP寄存器反序列化读出
                         OLED_Clear(); OLED_Update();
-                        My_Send_Task_Queue(PAGE_MENU);
                         ScreenOff_Permit = 0;
-                        
-												vTaskDelete(NULL); 	// 自杀
+												My_Send_Task_Queue(PAGE_MENU);
                     }
                 }
             }
@@ -2469,6 +2466,7 @@ void Alarm_Ring(void *argument)
 	extern void Snooze_Save(void);
 	extern void Alarm_Save(void);
 	extern SnoozeState_t snooze;
+	extern PAGE_NUM ring_return_page;
 	
 	// 开启蜂鸣器（待写，AI不用看这里）
 	
@@ -2495,9 +2493,8 @@ void Alarm_Ring(void *argument)
 			if(KeyNum == 1 || KeyNum == 2) // 上一项 或 下一项
 			{
 				Send_Queue_Alarm_Manager(CMD_SNOOZE);
-		
-				My_Send_Task_Queue(PAGE_MENU);
-				ScreenOff_Permit = 0;
+
+				My_Send_Task_Queue(ring_return_page);
 			}
 			else if(KeyNum == 3) // 确认 → 关闭闹钟
 			{
@@ -2532,10 +2529,7 @@ void Alarm_Ring(void *argument)
 					}
 				}
 				OLED_Clear(); OLED_Update();
-				My_Send_Task_Queue(PAGE_MENU);
-				ScreenOff_Permit = 0;
-				
-				vTaskDelete(NULL); 	// 自杀
+				My_Send_Task_Queue(ring_return_page);
 			}
 		}
 		vTaskDelay(pdMS_TO_TICKS(50));		

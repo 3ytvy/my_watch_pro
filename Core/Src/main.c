@@ -121,6 +121,8 @@ TaskHandle_t TaskHandle_BlueRemote;
 TaskHandle_t TaskHandle_My_LED_test;
 TaskHandle_t TaskHandle_Alarm_Set_UI;
 TaskHandle_t TaskHandle_Alarm_Ring;
+PAGE_NUM ring_return_page = PAGE_HOME; // 在进入响铃页之前的任务的标记变量
+TaskHandle_t ring_suspended_handle = NULL;	// 在进入响铃页之前的任务的任务句柄
 
 
 // 当前正在显示的页�?
@@ -227,6 +229,7 @@ void My_Init(void)
 	Queue_Alarm_Manager = xQueueCreate(4,sizeof(AlarmMsg_t));	// 创建闹钟管理队列
 	
 	Alarm_Load();	// 反序列化给g_alarm写入存在BKP寄存器的值（g_alarm �? BKP 恢复�?
+	Alarm_Apply();
 	Snooze_Load();	// 反序列化从DR4寄存器得到贪睡状态snooze结构体（snooze �? BKP 恢复�?
 	
 	// 关闭 PA4（EXTI4）�?�PA6（EXTI9_5）中�?
@@ -694,73 +697,81 @@ void Task_PageManager(void *argument)
 	
 				// ==================== 统一切换流程 ====================
 				// #1. 删除【当前正在显示（current指向的）】的页面 （如果接下来要切换到的是响铃页，那么当前页面挂起；如果接下来要切换到的是其他（不是响铃页），那么当前页面要删掉）
-if(target_page == PAGE_ALARM_RING)	// 如果接下来要切换到的是响铃页，那么当前页面挂起
-{
-		switch(current_page)
-		{
-				case PAGE_HOME:       vTaskSuspend(TaskHandle_FirstPage_Clock); break;
-				case PAGE_MENU:       vTaskSuspend(TaskHandle_Menu); break;
-				case PAGE_SETTING:    vTaskSuspend(TaskHandle_Setting); break;
-				case PAGE_SETTIME:    vTaskSuspend(TaskHandle_SetTime); break;
-				case PAGE_STOPWATCH:  vTaskSuspend(TaskHandle_Stopwatch); break;
-				case PAGE_DINO:       vTaskSuspend(TaskHandle_Dino); break;
-				case PAGE_FLASH:      vTaskSuspend(TaskHandle_Flash); break;
-				case PAGE_MUSIC:      vTaskSuspend(TaskHandle_Music); break;
-				case PAGE_BLUEREMOTE: vTaskSuspend(TaskHandle_BlueRemote); break;
-				default: break;
-		}
-}
-else	// 如果接下来要切换到的是其他（不是响铃页），那么当前页面要删掉
-{
-		switch(current_page)
+				if(target_page == PAGE_ALARM_RING)	// 如果接下来要切换到的是响铃页，那么当前页面挂起
 				{
-					case PAGE_HOME: 		   vTaskDelete(TaskHandle_FirstPage_Clock); break;
-					case PAGE_MENU:        vTaskDelete(TaskHandle_Menu); break;
-					case PAGE_SETTING:     vTaskDelete(TaskHandle_Setting); break;
-					case PAGE_SETTIME:     vTaskDelete(TaskHandle_SetTime); break;
-					case PAGE_STOPWATCH:   vTaskDelete(TaskHandle_Stopwatch); break;
-					case PAGE_DINO:  		   vTaskDelete(TaskHandle_Dino); break;
-					case PAGE_FLASH:       vTaskDelete(TaskHandle_Flash); break;
-					case PAGE_MUSIC:       vTaskDelete(TaskHandle_Music); break;
-					case PAGE_BLUEREMOTE:  vTaskDelete(TaskHandle_BlueRemote); break;
-					case PAGE_ALARM_SET:   vTaskDelete(TaskHandle_Alarm_Set_UI); break;
-					case PAGE_ALARM_RING:  vTaskDelete(TaskHandle_Alarm_Ring); break;
-					default: break;
+						ring_return_page = current_page; // 将 current_page 快照一下存进 ring_return_page
+						switch(ring_return_page)
+						{
+								case PAGE_HOME:       ring_suspended_handle = TaskHandle_FirstPage_Clock; vTaskSuspend(TaskHandle_FirstPage_Clock); break;
+								case PAGE_MENU:       ring_suspended_handle = TaskHandle_Menu; vTaskSuspend(TaskHandle_Menu); break;
+								case PAGE_SETTING:    ring_suspended_handle = TaskHandle_Setting; vTaskSuspend(TaskHandle_Setting); break;
+								case PAGE_SETTIME:    ring_suspended_handle = TaskHandle_SetTime; vTaskSuspend(TaskHandle_SetTime); break;
+								case PAGE_STOPWATCH:  ring_suspended_handle = TaskHandle_Stopwatch; vTaskSuspend(TaskHandle_Stopwatch); break;
+								case PAGE_DINO:       ring_suspended_handle = TaskHandle_Dino; vTaskSuspend(TaskHandle_Dino); break;
+								case PAGE_FLASH:      ring_suspended_handle = TaskHandle_Flash; vTaskSuspend(TaskHandle_Flash); break;
+								case PAGE_MUSIC:      ring_suspended_handle = TaskHandle_Music; vTaskSuspend(TaskHandle_Music); break;
+								case PAGE_BLUEREMOTE: ring_suspended_handle = TaskHandle_BlueRemote; vTaskSuspend(TaskHandle_BlueRemote); break;
+								default: break;
+						}
 				}
-}
-
+				else	// 如果接下来要切换到的是其他（不是响铃页），那么当前页面要删掉
+				{
+						switch(current_page)
+								{
+									case PAGE_HOME: 		   vTaskDelete(TaskHandle_FirstPage_Clock); break;
+									case PAGE_MENU:        vTaskDelete(TaskHandle_Menu); break;
+									case PAGE_SETTING:     vTaskDelete(TaskHandle_Setting); break;
+									case PAGE_SETTIME:     vTaskDelete(TaskHandle_SetTime); break;
+									case PAGE_STOPWATCH:   vTaskDelete(TaskHandle_Stopwatch); break;
+									case PAGE_DINO:  		   vTaskDelete(TaskHandle_Dino); break;
+									case PAGE_FLASH:       vTaskDelete(TaskHandle_Flash); break;
+									case PAGE_MUSIC:       vTaskDelete(TaskHandle_Music); break;
+									case PAGE_BLUEREMOTE:  vTaskDelete(TaskHandle_BlueRemote); break;
+									case PAGE_ALARM_SET:   vTaskDelete(TaskHandle_Alarm_Set_UI); break;
+									case PAGE_ALARM_RING:  vTaskDelete(TaskHandle_Alarm_Ring); break;
+									default: break;
+								}
+				}
 				
-				// #2.更新当前页面�?
+				
+				// #2.更新当前页面索引
 				current_page = target_page;
 				
-				// #3.打开当前页面
-				switch(target_page)
+				// #3.打开目标页面
+				if(ring_suspended_handle != NULL && target_page == ring_return_page)	// 当前页面是响铃页，那么把之前页面恢复
 				{
-					case PAGE_HOME: 	   xTaskCreate( FirstPage_Clock,"Task_FirstPage_Clock", 128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_FirstPage_Clock);
-															 break;
-					case PAGE_MENU:    	 xTaskCreate( Menu,"Task_Menu",128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Menu);
-															 break;
-					case PAGE_SETTING:   xTaskCreate( SettingPage, "Task_SettingPage",128*2, NULL, (osPriority_t) osPriorityNormal + 1, &TaskHandle_Setting);
-															 break;
-					case PAGE_SETTIME:   xTaskCreate( SetTime,"Task_SetTime",128*3,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_SetTime);
-															 break;
-					case PAGE_STOPWATCH: xTaskCreate( stopwatch,"Task_stopwatch",128*3,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Stopwatch); 
-															 break;
-					case PAGE_DINO:      xTaskCreate( dinopage,"Task_dinopage", 128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Dino);
-															 break;
-					case PAGE_FLASH:     xTaskCreate( flashpage,"Task_flashpage",128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Flash);
-															 break;
-					case PAGE_MUSIC:     xTaskCreate( musicpage,"Task_musicpage",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Music);
-															 break;
-					case PAGE_BLUEREMOTE:xTaskCreate( gyro_remote_page,"Task_gyro_remote_page",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_BlueRemote);
-														 	 break;
-					case PAGE_ALARM_SET: xTaskCreate(Alarm_Set_UI, "Task_Alarm_Set_UI", 128*2, NULL, (osPriority_t)osPriorityNormal + 1, &TaskHandle_Alarm_Set_UI);
-															 break;
-					case PAGE_ALARM_RING:xTaskCreate(Alarm_Ring, "Task_Alarm_Ring", 128*2, NULL, (osPriority_t)osPriorityNormal + 1, &TaskHandle_Alarm_Ring);
-															 break;
-					
-					default:
-															break;
+						vTaskResume(ring_suspended_handle);
+						ring_suspended_handle = NULL;
+				}
+				else
+				{
+					switch(target_page)
+					{
+							case PAGE_HOME: 	   xTaskCreate( FirstPage_Clock,"Task_FirstPage_Clock", 128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_FirstPage_Clock);
+																	break;
+							case PAGE_MENU:    	 xTaskCreate( Menu,"Task_Menu",128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Menu);
+																	break;
+							case PAGE_SETTING:   xTaskCreate( SettingPage, "Task_SettingPage",128*2, NULL, (osPriority_t) osPriorityNormal + 1, &TaskHandle_Setting);
+																	break;
+							case PAGE_SETTIME:   xTaskCreate( SetTime,"Task_SetTime",128*3,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_SetTime);
+																	break;
+							case PAGE_STOPWATCH: xTaskCreate( stopwatch,"Task_stopwatch",128*3,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Stopwatch); 
+																	break;
+							case PAGE_DINO:      xTaskCreate( dinopage,"Task_dinopage", 128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Dino);
+																	break;
+							case PAGE_FLASH:     xTaskCreate( flashpage,"Task_flashpage",128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Flash);
+																	break;
+							case PAGE_MUSIC:     xTaskCreate( musicpage,"Task_musicpage",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Music);
+																	break;
+							case PAGE_BLUEREMOTE:xTaskCreate( gyro_remote_page,"Task_gyro_remote_page",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_BlueRemote);
+																	break;
+							case PAGE_ALARM_SET: xTaskCreate(Alarm_Set_UI, "Task_Alarm_Set_UI", 128*2, NULL, (osPriority_t)osPriorityNormal + 1, &TaskHandle_Alarm_Set_UI);
+																	break;
+							case PAGE_ALARM_RING:xTaskCreate(Alarm_Ring, "Task_Alarm_Ring", 128*2, NULL, (osPriority_t)osPriorityNormal + 1, &TaskHandle_Alarm_Ring);
+																	break;
+							default:
+																	break;
+					}
 				}
 			}
 		}
