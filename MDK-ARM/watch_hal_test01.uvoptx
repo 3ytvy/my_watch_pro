@@ -158,12 +158,12 @@
         <Ww>
           <count>1</count>
           <WinNumber>1</WinNumber>
-          <ItemText>time_count_s</ItemText>
+          <ItemText>pw.time_count_s</ItemText>
         </Ww>
         <Ww>
           <count>2</count>
           <WinNumber>1</WinNumber>
-          <ItemText>time_count_flag</ItemText>
+          <ItemText>pw.time_count_flag</ItemText>
         </Ww>
         <Ww>
           <count>3</count>
@@ -178,17 +178,17 @@
         <Ww>
           <count>5</count>
           <WinNumber>1</WinNumber>
-          <ItemText>now_flag</ItemText>
+          <ItemText>pw.now_flag</ItemText>
         </Ww>
         <Ww>
           <count>6</count>
           <WinNumber>1</WinNumber>
-          <ItemText>resume_flag</ItemText>
+          <ItemText>pw.resume_flag</ItemText>
         </Ww>
         <Ww>
           <count>7</count>
           <WinNumber>1</WinNumber>
-          <ItemText>no_step_count</ItemText>
+          <ItemText>pw.no_step_count</ItemText>
         </Ww>
         <Ww>
           <count>8</count>
@@ -198,7 +198,7 @@
         <Ww>
           <count>9</count>
           <WinNumber>1</WinNumber>
-          <ItemText>if_count</ItemText>
+          <ItemText>pw.if_count</ItemText>
         </Ww>
         <Ww>
           <count>10</count>
@@ -228,7 +228,7 @@
         <Ww>
           <count>15</count>
           <WinNumber>1</WinNumber>
-          <ItemText>key_open_flag</ItemText>
+          <ItemText>pw.key_open_flag</ItemText>
         </Ww>
       </WatchWindow1>
       <Tracepoint>

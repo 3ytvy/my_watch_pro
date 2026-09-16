@@ -19,10 +19,9 @@
 
 #include "main.h"
 
-extern uint8_t time_count_flag;/*引自main.c*/
-extern uint32_t time_count_ms;/*引自main.c*/
-extern uint32_t time_count_s;/*引自main.c*/
-extern uint8_t now_flag;/*引自main.c*/
+
+
+
 extern uint8_t key_irq;/*引自main.c*/
 
 
@@ -98,16 +97,16 @@ int SetYear(void)
 	while(1)//检测按键
 	{
 		KeyNum=Key_GetNum();
-		if(KeyNum !=0 && now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == 1)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == 0)
 		{
 			//亮屏计时手动复零
-				time_count_ms = 0;
-				time_count_s = 0;
+				pw.time_count_ms = 0;
+				pw.time_count_s = 0;
 		if(KeyNum == 2)//数值加1
 		{
 			Change_RTC_Time(0,1);
@@ -132,16 +131,16 @@ int SetMonth(void)
 		while(1)//检测按键
 		{
 		KeyNum=Key_GetNum();
-		if(KeyNum !=0 && now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == 1)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == 0)
 		{
 			//亮屏计时手动复零
-				time_count_ms = 0;
-				time_count_s = 0;
+				pw.time_count_ms = 0;
+				pw.time_count_s = 0;
 		if(KeyNum == 2)//数值加1
 		{
 			Change_RTC_Time(1,1);
@@ -168,16 +167,16 @@ int SetDay(void)//不用判断一个月是31天还是30天什么的，反正界�
 		while(1)//检测按键
 		{
 		KeyNum=Key_GetNum();
-		if(KeyNum !=0 && now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == 1)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == 0)
 		{
 			//亮屏计时手动复零
-				time_count_ms = 0;
-				time_count_s = 0;
+				pw.time_count_ms = 0;
+				pw.time_count_s = 0;
 		if(KeyNum == 2)//数值加1
 		{
 			Change_RTC_Time(2,1);
@@ -204,16 +203,16 @@ int SetHour(void)
 while(1)//检测按键
 		{
 		KeyNum=Key_GetNum();
-		if(KeyNum !=0 && now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == 1)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == 0)
 		{
 			//亮屏计时手动复零
-				time_count_ms = 0;
-				time_count_s = 0;
+				pw.time_count_ms = 0;
+				pw.time_count_s = 0;
 		if(KeyNum == 2)//数值加1
 		{
 			Change_RTC_Time(3,1);
@@ -240,16 +239,16 @@ int SetMin(void)
 while(1)//检测按键
 		{
 		KeyNum=Key_GetNum();
-		if(KeyNum !=0 && now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == 1)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == 0)
 		{
 			//亮屏计时手动复零
-				time_count_ms = 0;
-				time_count_s = 0;
+				pw.time_count_ms = 0;
+				pw.time_count_s = 0;
 		if(KeyNum == 2)//数值加1
 		{
 			Change_RTC_Time(4,1);
@@ -276,16 +275,16 @@ int SetSec(void)
 while(1)//检测按键
 		{
 		KeyNum=Key_GetNum();
-		if(KeyNum !=0 && now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == 1)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == 0)
 		{
 			//亮屏计时手动复零
-				time_count_ms = 0;
-				time_count_s = 0;
+				pw.time_count_ms = 0;
+				pw.time_count_s = 0;
 		if(KeyNum == 2)//数值加1
 		{
 			Change_RTC_Time(5,1);
@@ -333,16 +332,16 @@ void SetTime(void *argument)
 		uint8_t SetTimeFlag_Temp=0;//与上一级“设置页面”的那个临时变量作用一样，可以参考之前的注释
 		//一定要记得这个临时变量SetTimeFlag_Temp要先清零
 		KeyNum=Key_GetNum();
-		if(KeyNum !=0 && now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == 1)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == 0)
 		{
 			//亮屏计时手动复零
-				time_count_ms = 0;
-				time_count_s = 0;
+				pw.time_count_ms = 0;
+				pw.time_count_s = 0;
 		if(KeyNum==1)//上一项
 		{
 			SetTimeflag--;

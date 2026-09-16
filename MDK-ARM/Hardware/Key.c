@@ -1,6 +1,6 @@
 #include "stm32f1xx_hal.h"
+#include "public.h"
 
-extern uint8_t key_open_flag;/*引自main.c*/
 
 uint8_t Key_Num;
 int press_time;

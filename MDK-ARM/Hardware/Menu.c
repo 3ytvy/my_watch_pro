@@ -36,14 +36,13 @@
 
 /*引自main.c的函数-------------------------------------------------------------------------*/
 
-extern uint8_t time_count_flag;/*引自main.c*/
-extern uint32_t time_count_ms;/*引自main.c*/
-extern uint32_t time_count_s;/*引自main.c*/
-extern uint32_t ScreenOff_Permit;/*引自main.c*/
+
+
+
 extern void Enter_StopMode(void);/*引自main.c*/
 extern void	My_Send_Task_Queue(uint8_t val);/*引自main.c*/
-extern uint8_t now_flag;/*引自main.c*/
-extern uint8_t resume_flag;/*引自main.c*/
+
+
 extern uint8_t first_open_flag;/*引自main.c*/
 extern uint8_t key_irq;/*引自main.c*/
 
@@ -159,8 +158,8 @@ void Show_Clock_UI(void)
 	//第一行显示 年-月-日 起始(0,0),横占59像素，竖占8像素
 	OLED_Printf(0,0,OLED_6X8,"%d-%d-%d,",MyRTC_Time[0],MyRTC_Time[1],MyRTC_Time[2]);
 //////	OLED_Printf(0,8,OLED_6X8,"step:%d",step_count);
-//////	OLED_Printf(0,8,OLED_6X8,"now_flag:%d",now_flag);
-//////	OLED_Printf(62,8,OLED_6X8,"r:%d",resume_flag);
+//////	OLED_Printf(0,8,OLED_6X8,"pw.now_flag:%d",pw.now_flag);
+//////	OLED_Printf(62,8,OLED_6X8,"r:%d",pw.resume_flag);
 	
 	//第一行后面显示星期英文,起始(60,0),横占24像素，竖占8像素
 	switch(MyRTC_Time[6]) 
@@ -229,16 +228,16 @@ void FirstPage_Clock(void *argument)//注意这个函数它的返回值是int，
 			
 			//Clkflag是选中哪一项的标志位，当光标选中“菜单”时，Clkflag=1，当光标选中“设置”时，Clkflag=2
 			
-			if(KeyNum !=0 && now_flag == 1)
+			if(KeyNum !=0 && pw.now_flag == 1)
 			{
 				key_irq = 1;
 			}
 			//判断按下哪个键（在亮屏情况下）
-			else if(KeyNum != 0 && now_flag == 0)
+			else if(KeyNum != 0 && pw.now_flag == 0)
 			{
 				//亮屏计时手动复零
-				time_count_ms = 0;
-				time_count_s = 0;
+				pw.time_count_ms = 0;
+				pw.time_count_s = 0;
 				
 				open_time=0;
 				if(KeyNum==1)//上一项
@@ -267,12 +266,12 @@ void FirstPage_Clock(void *argument)//注意这个函数它的返回值是int，
 						if(Clkflag == 1)
 						{
 							My_Send_Task_Queue(PAGE_MENU);
-							ScreenOff_Permit = 0;
+							pw.ScreenOff_Permit = 0;
 						}
 						else if(Clkflag == 2)
 						{
 							My_Send_Task_Queue(PAGE_SETTING);
-							ScreenOff_Permit = 1;
+							pw.ScreenOff_Permit = 1;
 						}
 ////////						return Clkflag;	//只在选中的这个case里返回值，这样在main函数里clkflag1得到的就只有是选中的时候才有对应返回值（1或2），其他情况不返回
 				
@@ -378,16 +377,16 @@ void SettingPage(void *argument)
 	//那么SetFlag_Temp就既能说明 已经按下了“确认”，并且它的值指示了是光标选中了哪个选项
 		
 	KeyNum=Key_GetNum();
-		if(KeyNum !=0 && now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == 1)
 		{
 			key_irq = 1;
 		}
 	//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == 0)
 		{
 			//亮屏计时手动复零
-				time_count_ms = 0;
-				time_count_s = 0;
+				pw.time_count_ms = 0;
+				pw.time_count_s = 0;
 		if(KeyNum==1)//上一项
 		{
 			Setflag--;
@@ -424,14 +423,14 @@ void SettingPage(void *argument)
 		{
 			back_to_home_flag = 1;
 			My_Send_Task_Queue(PAGE_HOME);
-			ScreenOff_Permit = 0;
+			pw.ScreenOff_Permit = 0;
 		}
 		else if(SetFlag_Temp==2)//说明选中的是“日期时间设置”并且按下了
 		{
 			OLED_Clear();//先清屏
 			/*向页面管理队列写数据*/
 			My_Send_Task_Queue(PAGE_SETTIME);
-			ScreenOff_Permit = 1;
+			pw.ScreenOff_Permit = 1;
 			
 		}
 			
@@ -715,16 +714,16 @@ void Menu(void *argument)
 			OLED_Clear();
 			KeyNum=Key_GetNum();
 			uint8_t menu_flag_temp=0;//临时标志位，原理同上，用于确认时候的
-		if(KeyNum !=0 && now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == 1)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == 0)
 		{
 			//亮屏计时手动复零
-				time_count_ms = 0;
-				time_count_s = 0;
+				pw.time_count_ms = 0;
+				pw.time_count_s = 0;
 			if(KeyNum==1&& x_pre==48)//上一项(左键 PB1键)
 			{
 				DirecFlag=1;//要移动到上一项还是下一项的 标志位 置1，表示要移到上一项（整体左移）
@@ -761,37 +760,37 @@ void Menu(void *argument)
 				/*back_to_home_flag = 1;	注意：这个还没用别的替代*/
 				/*向页面管理队列写数据*/
 				My_Send_Task_Queue(PAGE_HOME);
-				ScreenOff_Permit = 0;
+				pw.ScreenOff_Permit = 0;
 			}
 			else if(menu_flag_temp==2)
 			{
 				/*向页面管理队列写数据*/
 				My_Send_Task_Queue(PAGE_STOPWATCH);
-				ScreenOff_Permit = 1;
+				pw.ScreenOff_Permit = 1;
 			}
 			else if(menu_flag_temp==3)
 			{
 				/*向页面管理队列写数据*/
 				My_Send_Task_Queue(PAGE_FLASH);
-				ScreenOff_Permit = 1;
+				pw.ScreenOff_Permit = 1;
 			}
 				else if(menu_flag_temp==4)
 				{
 					/*向页面管理队列写数据*/
 					My_Send_Task_Queue(PAGE_MUSIC);
-					ScreenOff_Permit = 1;
+					pw.ScreenOff_Permit = 1;
 				}
 				else if(menu_flag_temp==5)
 				{
 					/*向页面管理队列写数据*/
 					My_Send_Task_Queue(PAGE_DINO);
-					ScreenOff_Permit = 1;
+					pw.ScreenOff_Permit = 1;
 				}
 				else if(menu_flag_temp==6)
 				{
 					/*向页面管理队列写数据*/
 					My_Send_Task_Queue(PAGE_BLUEREMOTE);
-					ScreenOff_Permit = 1;
+					pw.ScreenOff_Permit = 1;
 				}
 				
 				
@@ -1020,16 +1019,16 @@ void stopwatch(void *argument)
 	uint8_t stopwatch_flag_temp=0;
 	KeyNum=Key_GetNum();
 		
-		if(KeyNum !=0 && now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == 1)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == 0)
 		{
 			//亮屏计时手动复零
-				time_count_ms = 0;
-				time_count_s = 0;
+				pw.time_count_ms = 0;
+				pw.time_count_s = 0;
 			if(KeyNum==1)//上一项
 		{
 			stopwatch_flag--;
@@ -1162,7 +1161,7 @@ void stopwatch(void *argument)
 			
 			//给页面管理队列写数据
 			My_Send_Task_Queue(PAGE_MENU);
-			ScreenOff_Permit = 0;
+			pw.ScreenOff_Permit = 0;
 		}
 			
 			
@@ -1268,16 +1267,16 @@ void dinopage(void *argument)
 		{KeyNum=Key_GetNum();}
 		
 		
-		if(KeyNum !=0 && now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == 1)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == 0)
 		{
 			//亮屏计时手动复零
-				time_count_ms = 0;
-				time_count_s = 0;
+				pw.time_count_ms = 0;
+				pw.time_count_s = 0;
 		if(KeyNum==1&&game_Flag!=1)//上一项
 		{
 			dino_Flag--;
@@ -1312,7 +1311,7 @@ void dinopage(void *argument)
 				{
 					//给页面管理队列写数据
 					My_Send_Task_Queue(PAGE_MENU);
-					ScreenOff_Permit = 0;
+					pw.ScreenOff_Permit = 0;
 				}
 				else if(game_Flag==1)//说明选中的是“日期时间设置”并且按下了，直接用game_Flag来说明
 				{
@@ -1417,16 +1416,16 @@ void flashpage(void *argument)
 		uint8_t flash_Flag_Temp=0;
 		KeyNum=Key_GetNum();
 		
-		if(KeyNum !=0 && now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == 1)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == 0)
 		{
 				//亮屏计时手动复零
-					time_count_ms = 0;
-					time_count_s = 0;
+					pw.time_count_ms = 0;
+					pw.time_count_s = 0;
 			if(KeyNum==1)//上一项
 			{
 				flash_Flag--;
@@ -1456,7 +1455,7 @@ void flashpage(void *argument)
 				{
 					//给页面管理队列写数据
 					My_Send_Task_Queue(PAGE_MENU);
-					ScreenOff_Permit = 0;
+					pw.ScreenOff_Permit = 0;
 				}
 				else if(flash_open==0&&flash_Flag_Temp==2)//说明手电筒未开启，现在选中的是“开启手电筒”并且被按下
 				{
@@ -1780,16 +1779,16 @@ void musicpage(void *argument)
 		uint8_t flash_Flag_Temp=0;
 		KeyNum=Key_GetNum();
 		
-		if(KeyNum !=0 && now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == 1)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == 0)
 		{
 			//亮屏计时手动复零
-				time_count_ms = 0;
-				time_count_s = 0;
+				pw.time_count_ms = 0;
+				pw.time_count_s = 0;
 		if(KeyNum==1)//上一项
 		{
 			music_Flag--;
@@ -1839,7 +1838,7 @@ void musicpage(void *argument)
 				{
 					//给页面管理队列写数据
 					My_Send_Task_Queue(PAGE_MENU);
-					ScreenOff_Permit = 0;
+					pw.ScreenOff_Permit = 0;
 				}
 				
 				else if(music_state == 0 && music_Flag_Temp == 2)	// 未播放 → 正在播放		说明音乐未播放，现在选中的是“播放音乐”并且被按下
@@ -2149,7 +2148,7 @@ void gyro_remote_page(void *argument)
 					retry = 0;	// 重试次数先归零
 					vTaskResume(TaskHandle_Step_Counting);	// 恢复计步任务
 					My_Send_Task_Queue(PAGE_MENU);	//给页面管理队列写数据
-					ScreenOff_Permit = 0;
+					pw.ScreenOff_Permit = 0;
 				}
 			}	
 		}
@@ -2163,7 +2162,7 @@ void gyro_remote_page(void *argument)
 			// 退出
 			//给页面管理队列写数据
 			My_Send_Task_Queue(PAGE_MENU);
-			ScreenOff_Permit = 0;
+			pw.ScreenOff_Permit = 0;
 
 		}
 		
@@ -2248,7 +2247,7 @@ void Alarm_Manager(void *argument)
 				
 				// 不管是什么类型的中断，都切换到响铃页
 				My_Send_Task_Queue(PAGE_ALARM_RING);
-				ScreenOff_Permit = 1;
+				pw.ScreenOff_Permit = 1;
 				
 				break;
 
@@ -2321,15 +2320,15 @@ void Alarm_Set_UI(void *argument)
     {
         KeyNum = Key_GetNum();
 				// 熄屏（后台计步）情况下有按键被按下
-        if(KeyNum != 0 && now_flag == 1)
+        if(KeyNum != 0 && pw.now_flag == 1)
         {
             key_irq = 1;
         }
         // 亮屏情况下判断按键
-        if(KeyNum != 0 && now_flag == 0)
+        if(KeyNum != 0 && pw.now_flag == 0)
         {
-            time_count_ms = 0;
-            time_count_s = 0;
+            pw.time_count_ms = 0;
+            pw.time_count_s = 0;
 
             if(edit_field == 0)   // ===================== 导航模式 =====================
             {
@@ -2351,14 +2350,14 @@ void Alarm_Set_UI(void *argument)
 												Alarm_Apply();
                         Alarm_Save();	// 序列化写入BKP寄存器
                         OLED_Clear(); OLED_Update();
-                        ScreenOff_Permit = 0;
+                        pw.ScreenOff_Permit = 0;
                         My_Send_Task_Queue(PAGE_MENU);
                     }
                     else if(alarm_cursor == 7)  // 返回（不保存：重新载入已存配置即等于取消本次修改）
                     {
                         Alarm_Load();	// 从BKP寄存器反序列化读出
                         OLED_Clear(); OLED_Update();
-                        ScreenOff_Permit = 0;
+                        pw.ScreenOff_Permit = 0;
 												My_Send_Task_Queue(PAGE_MENU);
                     }
                 }
@@ -2478,18 +2477,18 @@ void Alarm_Ring(void *argument)
 		KeyNum = Key_GetNum();
 		
 		// 熄屏（后台计步）情况下有按键被按下
-		if(KeyNum !=0 && now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == 1)
 		{
 			key_irq = 1;
 		}
 		// 亮屏情况下判断按下哪个键
-		if(KeyNum != 0 && now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == 0)
 		{
 			/* （待写）停止蜂鸣器 */
 			
 				//亮屏计时手动复零
-					time_count_ms = 0;
-					time_count_s = 0;
+					pw.time_count_ms = 0;
+					pw.time_count_s = 0;
 			if(KeyNum == 1 || KeyNum == 2) // 上一项 或 下一项
 			{
 				Send_Queue_Alarm_Manager(CMD_SNOOZE);

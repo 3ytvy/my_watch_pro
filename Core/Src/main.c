@@ -29,8 +29,6 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 
-////////////#include "cmsis_os2.h"
-
 #include "FreeRTOS.h"
 #include "task.h"
 #include "queue.h"
@@ -73,33 +71,29 @@
 
 /* USER CODE BEGIN PV */
 
+/* ============ 低功耗 / 系统心跳 全局状态 ============
+   原先散落在 main.c 与各硬件文件里的一堆标志位，统一收进这一个结构体，
+   避免“一堆全局变量 + 乱码注释”看花眼。字段含义见 public.h 中的 PowerState_t 定义。
+   低功耗三态机由 pw.now_flag 表示：
+     0 = 亮屏（显示任务 + 计步任务都在跑）
+     1 = 熄屏（只有计步任务在跑）
+     2 = 进入 STOP 停机
+*/
+PowerState_t pw = {
+    .key_open_flag = 1,   // 是否被按键触发恢复（默认允许按键唤醒）
+    .if_open       = 1,   // 是否亮屏（默认亮屏）
+};
+
+
 int Clkflag1;
 
 
-extern uint8_t game_Flag;//引入这个判断游戏是否在进行的标志�?
+extern uint8_t game_Flag; // 引入这个判断游戏是否在进行的标志位
 
 extern int press_time;
 extern int Key_Num;
 
-uint8_t loop_test_flag;
 
-uint8_t key_open_flag = 1;//是否是被按键触发然后恢复
-
-uint32_t ScreenOnTime;	/*持续亮屏时间，可设置*/
-
-
-/*
-用于判断是否该熄屏的标志位，在TIM2里判断，如果time_count_s溢出，本标志位置�?
-*/
-uint32_t time_count_ms = 0;
-uint32_t time_count_s = 0;
-
-uint32_t ScreenOff_Permit = 0;	/*禁止自动熄屏标志位，1：禁�? || 0：允�?*/
-
-
-uint32_t Tick = 0;//系统当前时间（自定义，单位ms），每次被唤醒后归零
-
-uint8_t if_open = 1;//是否亮屏标志�?
 
 uint8_t test_MPU6050_Gesture_IsWristRaise = 0;
 
@@ -108,8 +102,8 @@ uint8_t test_MPU6050_Gesture_IsWristRaise = 0;
 // 计步任务
 TaskHandle_t TaskHandle_Step_Counting;
 
-// 各页面任�?
-TaskHandle_t TaskHandle_FirstPage_Clock;/*首页光标操作任务函数句柄*/
+// 各页面任务 任务句柄
+TaskHandle_t TaskHandle_FirstPage_Clock; /*首页光标操作任务函数句柄*/
 TaskHandle_t TaskHandle_Menu;
 TaskHandle_t TaskHandle_Setting;
 TaskHandle_t TaskHandle_SetTime;
@@ -124,35 +118,36 @@ TaskHandle_t TaskHandle_Alarm_Ring;
 PAGE_NUM ring_return_page = PAGE_HOME; // 在进入响铃页之前的任务的标记变量
 TaskHandle_t ring_suspended_handle = NULL;	// 在进入响铃页之前的任务的任务句柄
 
+QueueHandle_t Queue_PageSwitch;	// 页面总管队列的队列句柄
+QueueHandle_t Queue_Menu_Current_Page;	// 各个页面之间共用的滑动菜单当前指向的页面的标志的队列的队列句柄
 
-// 当前正在显示的页�?
-uint8_t current_page;
-QueueHandle_t Queue_PageSwitch;//页面总管队列的队列句�?
-QueueHandle_t Queue_Menu_Current_Page;//各个页面之间共用的滑动菜单当前指向的页面的标志的队列的队列句�?
+uint8_t current_page;	// 当前正在显示的页面的标记
+
 
 
 /*全局变量*/
-uint8_t time_count_flag = 0;//决定是否要熄屏的标志位，页面管理任务（后台一直运行）�?测这个标志位，只要其被置�?，就进入停机
-
-
-
-uint8_t now_flag = 0;//三个状�??
 /*
-三个状�?�：
-显示任务、计步任务都在跑 			now_flag == 0
-熄屏，只有计步任务在运行			now_flag == 1
-进入停机											now_flag == 2
+当前处于的三种状态：
+pw.now_flag：
+  0 = 亮屏正常     → 显示任务 + 计步任务 都在跑
+  1 = 熄屏只计步   → 显示任务被挂起、OLED 关；但计步任务还在跑
+  2 = STOP 停机    → MCU 休眠，显示+计步全挂起（靠中断唤醒后才恢复）
 */
 
-uint8_t resume_flag = 0;//两种恢复方式
 /*
-状�?�：
-�? 熄屏，只有计步任务在运行的状�? 抬腕中断 恢复�? 正常状�??				resume_flag == 1
-�? 停机 													抬腕中断 恢复�? 正常状�??				resume_flag == 2
+恢复到正常状态的恢复类型：
+熄屏，只有计步任务在运行的状态  →(抬腕中断)→   正常状态		    	pw.resume_flag == 1
+停机	  →(抬腕中断)→   正常状态								   pw.resume_flag == 2
 */
 
+typedef enum{
+	INT_NONE = 0,  // 无中断
+	INT_MOTION,	   // 运动（抬腕）中断	
+	INT_KEY,	   // 按键中断	
+}INT_TYPE; // 中断类型标志位枚举
 
-uint8_t key_irq = 0;//按键触发的，要从“熄屏，只有计步任务在运行�?�中恢复过来的标志位，在页面管理任务里轮询检�?
+uint8_t int_type = INT_NONE;	// 中断类型标志位
+
 
 
 
@@ -178,7 +173,6 @@ void My_LED_test(void *argument);
 void Prepare_To_Sleep(void);
 void Resume_After_Sleep(void);
 
-extern void key_irq_function(void);
 
 
 /* USER CODE END PFP */
@@ -187,161 +181,155 @@ extern void key_irq_function(void);
 /* USER CODE BEGIN 0 */
 
 
-//按键中断的处理函�?
-void key_irq_function(void)
-{
-	key_irq = 1;
-}
-
-
 //函数：程序初始化
 /*
 说明：用于main函数的初始化，也用于停机被唤醒后的恢复初始化
 */
-uint8_t first_open_flag = 1;//初次�?机标志位，防止按�?按键3�?机导致一�?机就跳转到菜单界面�??	1 - 初次�?�?
+uint8_t first_open_flag = 1;	// 初次开机标志位，防止按到按键3开机导致一开机就跳转到菜单界面	1 - 初次开机
 void My_Init(void)
 {
-	extern QueueHandle_t Queue_Alarm_Manager;	// 闹钟管理队列的队列句�?
+	extern QueueHandle_t Queue_Alarm_Manager;	// 闹钟管理队列的队列句柄
 	
-	HAL_GPIO_WritePin(GPIOB,GPIO_PIN_13,GPIO_PIN_SET);//弿机马上给CTL�?1
+	HAL_GPIO_WritePin(GPIOB,GPIO_PIN_13,GPIO_PIN_SET); // 给 GPIO13 上电，保持电池供电（与硬件设计有关）
 	
-	ScreenOnTime = 5;
-	
+	pw.ScreenOnTime = 5;	// 自定义允许无操作亮屏时间
+	pw.MCUOnTime = 10;		// 自定义允许无步数持续运行时间
+
 	OLED_Init();
-	MyRTC_Init();//弿启RTC
-	HAL_TIM_Base_Start_IT(&htim2);//启动TIM2，开启TIM2中断
-		HAL_Delay(500);
-	MPU6050_Init();
-		HAL_Delay(500);
-	MPU6050_EnableMotionInterrupt();//�?启MPU6050的运动中�?
+	MyRTC_Init(); // 开启RTC
+
+	MPU6050_Init();	// 开启 MPU6050
+	HAL_Delay(500);
+	
+	MPU6050_EnableMotionInterrupt(); // 开启 MPU6050 的运动中断
 	
 	Buzzer_SetFreq(0);
 	
-	filter_init();		//均忼滤波器初始匿
+	filter_init();		// 初始化滤波器
 	peak_newvalue_init(&peak);
 	sample_count=0;
-	loop_test_flag=0;
+	pw.loop_test_flag=0;
 	uint8_t i = 'A';
 	
-	first_open_flag = 1;
-	
+	first_open_flag = 1;	// 初次开机标志位
 	
 	Queue_Alarm_Manager = xQueueCreate(4,sizeof(AlarmMsg_t));	// 创建闹钟管理队列
 	
-	Alarm_Load();	// 反序列化给g_alarm写入存在BKP寄存器的值（g_alarm �? BKP 恢复�?
-	Alarm_Apply();
-	Snooze_Load();	// 反序列化从DR4寄存器得到贪睡状态snooze结构体（snooze �? BKP 恢复�?
+	Alarm_Load();	// 反序列化给g_alarm写入存在于 BKP寄存器的值（g_alarm 从 BKP 恢复）
+	Alarm_Apply();	// 应用闹钟设置（给 RTC 设置闹钟）
+	Snooze_Load();	// 反序列化从DR4寄存器得到贪睡状态snooze结构体（snooze 从 BKP 恢复）
 	
-	// 关闭 PA4（EXTI4）�?�PA6（EXTI9_5）中�?
+	// 关闭 PA4（EXTI4）和 PA6（EXTI9_5）中断
 	NVIC_DisableIRQ(EXTI4_IRQn);     // PA4
 	NVIC_DisableIRQ(EXTI9_5_IRQn);   // PA6
 	
 	
 }
 
-
-
-uint8_t if_count = 0;//extern�?1 秒内有没有步数：这个是在“熄屏�?�但只跑�?个计步任务的时�?�，每个1秒内，如果有新步数（在step_counting.c里判断），这个就�?1。每1s判断然后清零�?�?
-uint8_t no_step_count = 0;//连续多少秒没步数：这个是“无步数量�?�，记录的是在�?�熄屏�?�只跑一个计步任务的时�?�连续几次步数没更新（每�?1秒去记录�?次），如果连续达到多少次（秒）没有新步数，判定进入停�?
-uint8_t into_stop_flag;//应该进入停机的标志位
-
 extern int press_time;	/*引自Key.c*/
 
 
 
 
-
-
-
-
-//	“系统心跳�?�任务的函数
-//	�?1ms进一�?
+// 系统心跳任务（vHeartbeatTask）：每 1ms 唤醒一次，负责亮屏计时、熄屏/STOP 判定、按键扫描
 void vHeartbeatTask(void *argument)
 {
 	while(1)
 	{
-			Tick++;  // 系统时间�?
-			////////		open_time++;//亮屏时间加一�?1ms�?
+	
+		pw.Tick++;  // 自定义系统毫秒时钟 +1（每次唤醒后归零）
+
 			
-			/*用于记录亮屏时间---------------------*/
+	 /*熄屏 + STOP 状态机-----------------------------------------------------------------------------*/
 			
-			time_count_ms++;
-			if(time_count_ms>=1000)
+			pw.time_count_ms++;
+			if(pw.time_count_ms >= 1000)
 			{
-				time_count_ms=0;
-				time_count_s++;
-				
-				
-				/* #1.�?1秒，不管是正常运行，还是熄屏只跑�?个计步任务，都给if_count归零。相当于就是每秒if_count都归�?*/
-				if_count = 0;	//if_count归零
-				
-				/* #2.在�?�熄屏�?�只跑一个计步任务的时�?�，每一秒这1秒内是否有新步数，如果有，就去给no_step_count�?1，至于no_step_count，是�?5s判断�?次�?�并且给用于记录现在时间过去多少秒的计数量加�?*/
-				if(time_count_flag == 1)//确定是在“熄屏�?�只跑一个计步任务的时�??
+				pw.time_count_ms=0;
+				if(pw.now_flag == 0)  // 只有在正常状态时，才会进行这一秒的计数
 				{
-					time_count_s = 0;	//防止重复触发
-				
-					if(if_count == 0)//如果if_count�?0，亦即在�?近一秒内，没有新步数出现
+					pw.time_count_s++;
+				}
+
+				if(pw.now_flag == 1) /* 处于“熄屏只跑计步”态时，每秒判断这一秒有无新步数；无则 no_step_count+1 */
+				{
+					//  只有在熄屏态时，才会进行这里的每秒判断这一秒有无新步数；无则 no_step_count+1，直到连续无新步数的秒数达到 MCUOnTime 进入 STOP
+					//  所以通过 no_step_count 达到 MCUOnTime 来进入 STOP 的前提是已经进入熄屏
+					//  流程：「 正常 」 →(长时间无操作：看pw.time_count_s)→ 「 熄屏 」  →(长时间无新步数：看pw.no_step_count)→ 「 STOP 」
+					
+					pw.time_count_s = 0;	// （可写可不写）只要进入熄屏态，不需要time_count_s，而是看no_step_count，这里把time_count_s归零，避免time_count_s累积到ScreenOnTime导致重复熄屏请求
+					
+					if(pw.if_count == 0) // 如果if_count等于0，亦即在最近一秒内，没有新步数出现
 					{
-						no_step_count++;//记录连续多少�? “没走路”的no_step_count加一
+						pw.no_step_count++;	// 给 no_step_count（连续无新步数的秒数）加一
 					}
 				}
+
+				pw.if_count = 0;	// if_count 是本秒是否有新步数，每秒归零：不管亮屏还是熄屏仅跑计步，每过 1 秒都把 if_count 清零
 			}
 			
-			if(if_count)//�?旦有新步数出现，这个no_step_count就归零，因为不连续了，这里不�?1秒判断一次（之前是放�?1秒判断一次，但是新步数不�?定刚刚好就在这个时刻出现�?
+
+			if(pw.if_count || pw.ScreenOff_Permit)  // 一旦检测到新步数，连续无步数计数清零（不连续了） || 禁止自动熄屏/STOP 时，根源性地不让 no_step_count 累积
 			{
-				no_step_count = 0;
+				// 本 if 判断随心跳进行（1ms进行一次）
+				// 以下两种情况，只要有一种成立：
+				// 		1. 检测到新步数，连续无步数计数清零（不连续了） 
+				//	    2. 禁止自动熄屏/STOP，根源性地不让 no_step_count 累积
+				// 就把「 “无操作+无新步数” 下 亮屏持续了多少秒 」和 「 连续无新步数的秒数 」直接归零
+				// 		其中「 “无操作+无新步数” 下 亮屏持续了多少秒 」积累到 ScreenOnTime ：就会进入熄屏
+				// 		其中「 连续无新步数的秒数 」积累到 MCUOnTime ：就会进入 STOP
+
+				// 这是从根源上阻止了连续无步数计数的累积，避免了连续无步数计数的累积导致的熄屏 / STOP
+
+				pw.time_count_s = 0;	// 「“无操作+无新步数” 下 亮屏持续了多少秒」直接归零，防止积累进入熄屏
+				pw.no_step_count = 0;  //  no_step_count「 连续无新步数的秒数 」直接归零，防止积累
 			}
 			
-			if(time_count_s >= ScreenOnTime && ScreenOff_Permit == 0)/* 屏幕超时 3 �? �? 进入熄屏 */
+			if(pw.now_flag == 0 && pw.time_count_s >= pw.ScreenOnTime) 
+			/* 正常状态下，「“无操作+无新步数”下亮屏持续了多少秒」的秒计数 超过 ScreenOnTime ，进入熄屏 */
 			{
-				// 打开PA4 + PA6的中�?
-				NVIC_EnableIRQ(EXTI4_IRQn);
-				NVIC_EnableIRQ(EXTI9_5_IRQn);
-				key_open_flag = 0;
-				time_count_flag = 1;
-				now_flag = 1;//置状态位
+				pw.key_open_flag = 0;			// 关闭心跳任务里的「是否轮询扫描 3 个主按键」的总开关
+				pw.into_screen_off_flag = 1;	// 置熄屏请求标志位
+				pw.now_flag = 1;			    // 置状态位
 			}
 			
-			if(no_step_count >= 10)//连续30秒无新步�?/*�?*/
-			{
-				NVIC_EnableIRQ(EXTI4_IRQn);
-				NVIC_EnableIRQ(EXTI9_5_IRQn);
-				key_open_flag = 0;
-				no_step_count = 0;//先归�?
-				into_stop_flag = 1;//要进入停机了
-				now_flag = 2;//置状态位
+			if(pw.no_step_count >= pw.MCUOnTime)  // 连续约 MCUOnTime 秒无新步数 → 进入 STOP
+			{				
+				pw.key_open_flag = 0;
+				pw.no_step_count = 0;//先归零
+				pw.into_stop_flag = 1;//要进入停机了
+				pw.now_flag = 2;//置状态位
 			}
 			
 		
-			/*---------------------用于记录亮屏时间*/
+    /*-----------------------------------------------------------------------------熄屏 + STOP 状态机*/			
 			
-			loop_test_flag++;//计步用的采样周期
 			
-			if(key_open_flag)
+			
+			pw.loop_test_flag++;//计步用的采样周期
+			
+			if(pw.key_open_flag) // key_open_flag是心跳任务里「是否轮询扫描 3 个主按键」的总开关。  - 1（亮屏/唤醒后）→ 每 1ms 调 Key_Tick() 正常扫键；  - 0（熄屏/STOP 后）→ 停掉轮询，改由按键外部中断（EXTI4/PA4）把系统唤醒。
 			{
-				Key_Tick();//棿浿3个按键哪个被按下
+				Key_Tick();  // 扫描 3 个按键哪个被按下
 			}
 			
-			Key3_Tick();//单独棿测Key3是否长按�?
-		////////////////	
-			if(game_Flag==1)//若小恐龙游戏在进行，才执行这个分频函�?
-			{Dino_Tick();}
-		
+			Key3_Tick();  // 单独检测 Key3 是否长按
+			
 			if(press_time >= 2000)	//识别到长按关机键
 			{
 				press_time = 0;
-				HAL_GPIO_WritePin(GPIOB,GPIO_PIN_13,GPIO_PIN_RESET);//关机的业务程序：CTL（PB13�?0�?
+				HAL_GPIO_WritePin(GPIOB,GPIO_PIN_13,GPIO_PIN_RESET);  // 关机业务：CTL（PB13）拉低
 			}
 			
-		
-			
+			if(game_Flag==1)  // 游戏进行中才执行游戏时钟分频
+			{
+				Dino_Tick();
+			}
+
 			// 阻塞1ms
 			vTaskDelay(pdMS_TO_TICKS(1));
 		}
 }
-
-
-
 
 
 
@@ -352,6 +340,7 @@ void My_Send_Task_Queue(uint8_t val)
 	uint8_t msg = val;
 	xQueueSend(Queue_PageSwitch,&msg,0);
 }
+
 
 
 //LED测试任务函数：PA5的LED灯来回闪
@@ -370,12 +359,12 @@ void My_LED_test(void *argument)
 
 
 
-//函数：获取当前时间（靠TIM2�?
+
+// 返回自定义系统毫秒时钟 pw.Tick（由心跳任务累加，唤醒后归零）
 uint32_t GetTick(void)
 {
-	return Tick;
+	return pw.Tick;
 }
-
 
 
 
@@ -383,33 +372,29 @@ uint32_t GetTick(void)
 //函数：主任务函数
 void My_Main(void *argument)
 {
-	/*创建“系统心跳�?�任�?*/
+	/* 创建“系统心跳”任务：负责亮屏计时、熄屏/STOP 判定、按键扫描 */
 	 xTaskCreate(vHeartbeatTask, "HeartbeatTask", 128, NULL, osPriorityNormal, NULL);
 	
 	/*创建页面总管队列*/
 	Queue_PageSwitch = xQueueCreate(10,sizeof(uint8_t));//创建页面总管队列
 	
-	//  创建页面总管任务（优先级24�?	//到freertos.c写给默认任务�?
-  xTaskCreate(Task_PageManager, "Manager", 128, NULL, (osPriority_t) osPriorityNormal - 1, NULL);
+	//  创建页面总管任务（优先级24）	// 到freertos.c把这个函数给默认任务当任务函数
+  	xTaskCreate(Task_PageManager, "Manager", 128, NULL, (osPriority_t) osPriorityNormal - 1, NULL);
 
 	// 创建闹钟管理任务
-  xTaskCreate(Alarm_Manager, "Alarm_Manager", 128, NULL, (osPriority_t) osPriorityNormal - 1, NULL);
+ 	 xTaskCreate(Alarm_Manager, "Alarm_Manager", 128, NULL, (osPriority_t) osPriorityNormal - 1, NULL);
 	
 	/*创建计步任务*/
 	xTaskCreate(step_counting_function,"task_step_counting", 128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Step_Counting);
 	
-	current_page = 0;//随便给个不是PAGE_XX的�??
+	current_page = 0; // 随便给个不是PAGE_XX的值，保证第一次进入页面总管任务时能正确切换到首页
 	
-	
-	//发�?�数据到页面管理列表
+	// 发送消息给页面总管队列，切换到首页
 	My_Send_Task_Queue(PAGE_HOME);
-	ScreenOff_Permit = 0;
-
-	
+	pw.ScreenOff_Permit = 0;
 
 	vTaskDelete(NULL);
-	
-	
+
 	while(1)
 	{
 		osDelay(1);
@@ -421,20 +406,17 @@ void My_Main(void *argument)
 
 
 
-// 函数：进入睡眠状态的准备
-void Prepare_To_Sleep(void)
-{
-
+// 函数：进入STOP状态的准备
+void Prepare_To_STOP(void)
+{	
+	// 1. 挂起调度器，停止任务切换
+	vTaskSuspendAll(); /* 调度器被挂起，所有任务冻结，不再被调度 */
 	
-    // 1. 挂起调度器，停止任务切换
-    vTaskSuspendAll();
-		/*调度器被挂起，所有任务都被冻�?*/
-	
-		 // 5. 熄灭 OLED（可选）
+	// 2. 熄灭 OLED（清屏，避免关机残影）
     OLED_Clear();
     OLED_Update();
 
-    // 2. 挂起�?有用户任务（避免它们在停机期间被唤醒后状态错乱）
+	// 3. 挂起所有用户任务（避免 STOP 期间被唤醒后状态错乱）
     vTaskSuspend(TaskHandle_Step_Counting);
     switch(current_page) {
         case PAGE_HOME:    		vTaskSuspend(TaskHandle_FirstPage_Clock); break;
@@ -444,28 +426,28 @@ void Prepare_To_Sleep(void)
         case PAGE_STOPWATCH:	vTaskSuspend(TaskHandle_Stopwatch); break;
         case PAGE_DINO:   		vTaskSuspend(TaskHandle_Dino); break;
         case PAGE_FLASH:   		vTaskSuspend(TaskHandle_Flash); break;
-				case PAGE_MUSIC:   		vTaskSuspend(TaskHandle_Music); break;
-		 	  case PAGE_BLUEREMOTE: vTaskSuspend(TaskHandle_BlueRemote); break;
+		case PAGE_MUSIC:   		vTaskSuspend(TaskHandle_Music); break;
+		case PAGE_BLUEREMOTE:   vTaskSuspend(TaskHandle_BlueRemote); break;
         default: break;
     }
 
-    // 3. 停止滴答定时器（关键！否�? SysTick 中断会唤�? STOP 模式
+	// 4. 停止 SysTick（否则 SysTick 中断会唤醒 STOP）
     HAL_SuspendTick();
 
-
-
-    // 6. 清除�?�? EXTI 线的挂起位（重点：资料强调必须清除，否则进入流程被跳过）
+	// 5. 清除所有 EXTI 线挂起位（必须，否则进入流程被跳过）
     for (int i = 0; i < 16; i++) {
         __HAL_GPIO_EXTI_CLEAR_IT(1UL << i);
     }
-    // 7. 清除 RTC 相关唤醒标志（如果您用了 RTC 闹钟等）
+
+	// 6. 清除 RTC 唤醒标志（若用了 RTC 闹钟）
     __HAL_RTC_WRITEPROTECTION_DISABLE(&hrtc);
     __HAL_RTC_EXTI_CLEAR_FLAG();
     __HAL_RTC_WRITEPROTECTION_ENABLE(&hrtc);
-    // 8. 清除 PWR 唤醒标志
+
+	// 7. 清除 PWR 唤醒标志
     __HAL_PWR_CLEAR_FLAG(PWR_FLAG_WU);
 
-    // 9. �?后关闭全�?中断，确�? WFI 指令执行时没有任何中断响�?
+	// 8. 关闭全局中断，确保 WFI 执行时无误触发
     __disable_irq();
 }
 
@@ -473,30 +455,31 @@ void Prepare_To_Sleep(void)
 
 
 
-// 函数：刚�?出睡眠状态的工作
-void Resume_After_Sleep(void)
+// 函数：刚退出 STOP 后的恢复工作
+void Resume_After_STOP(void)
 {
-    time_count_flag = 0;
-    time_count_ms = 0;	
-    time_count_s = 0;
-    Tick = 0;
+    pw.into_screen_off_flag = 0;	// 清除熄屏请求标志位
+    pw.time_count_ms = 0;	
+    pw.time_count_s = 0;
+    pw.Tick = 0;
 
-    // 1. 恢复时钟（用你原来的，它能工作）
+	// 1. 恢复系统时钟（SystemClock_Config 把 HSI 8MHz 重新配回 72MHz）
     SystemClock_Config();
 
-    // 3. 先恢freeRTOS 内核（必须：调度�? �? 滴答�?
+	// 2. 恢复 FreeRTOS 内核（先 xTaskResumeAll，再 HAL_ResumeTick）
     xTaskResumeAll();
     HAL_ResumeTick();
 
-    // 4. 现在可以安全使用 HAL_Delay 
+	// 现在可以安全使用 HAL_Delay（先清空残留中断标志）
+
     // 先清空可能残留的中断标志
     __HAL_GPIO_EXTI_CLEAR_IT(GPIO_PIN_1);
     MPU6050_Gesture_ClearInterrupt();
 
-    // 5. 启动中断
+	// 3. 重新开启全局中断
     __enable_irq();
 
-    // 6. 重新初始化外设（这里可能花时间，但不会卡死）
+	// 4. 重新初始化外设（OLED / MPU6050 / 运动中断）
     OLED_Init();
     MPU6050_Init();
     MPU6050_EnableMotionInterrupt();
@@ -505,194 +488,219 @@ void Resume_After_Sleep(void)
 
 
 
-
-uint8_t test=0;
-uint8_t target_page;//用于存放从页面�?�管队列里读取到的数�?
+uint8_t test = 	0;
 
 
 
+ /* ============================================================
+   * 辅助函数：把系统从 任意低功耗态 恢复成"亮屏正常态"
+   * resume_step_task:
+   *   0 = 唤醒前计步任务没被挂起（从「熄屏只跑计步」醒），不用恢复
+   *   1 = 唤醒前计步任务被 Prepare_To_STOP 挂起了（从 STOP 醒），需要恢复
+   * ============================================================ */
+  static void restore_to_normal(uint8_t resume_step_task)
+  {
+      pw.resume_flag     = 0;   	 // 清除 恢复请求标志位
+      pw.into_stop_flag  = 0;  		 // 清除 进 STOP 请求标志位，防重复进停机
+      pw.into_screen_off_flag = 0;   // 清除 熄屏请求标志位
+      pw.time_count_s    = 0;
+      pw.time_count_ms   = 0;
 
-//函数：页面�?�管函数
+      if (resume_step_task)	// 根据传入的参数决定是否要恢复 计步任务
+          vTaskResume(TaskHandle_Step_Counting);
+
+      /* 恢复当前页面显示任务 */
+      switch (current_page)
+      {
+          case PAGE_HOME:        vTaskResume(TaskHandle_FirstPage_Clock); break;
+          case PAGE_MENU:        vTaskResume(TaskHandle_Menu); break;
+          case PAGE_SETTING:     vTaskResume(TaskHandle_Setting); break;
+          case PAGE_SETTIME:     vTaskResume(TaskHandle_SetTime); break;
+          case PAGE_STOPWATCH:   vTaskResume(TaskHandle_Stopwatch); break;
+          case PAGE_DINO:        vTaskResume(TaskHandle_Dino); break;
+          case PAGE_FLASH:       vTaskResume(TaskHandle_Flash); break;
+          case PAGE_MUSIC:       vTaskResume(TaskHandle_Music); break;
+          case PAGE_BLUEREMOTE:  vTaskResume(TaskHandle_BlueRemote); break;
+          default: break;
+      }
+
+  }
+
+
+
+
+// 任务函数：页面总管函数
+uint8_t target_page; // 目标页面：从页面总管队列里读取到的，存放到此变量
+// 消费者（读请求标志位 + 清除请求标志位）（有时未过关之类会模拟生产者再给自己消费）
 void Task_PageManager(void *argument)
 {
-	/*�?机先显示首页*/
-
-	
-//	vTaskResume(TaskHandle_FirstPage_Clock);//把首页任务从挂起列表搞出�?
-	HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5,GPIO_PIN_SET);
+	HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5,GPIO_PIN_SET);	// 暂时未知
 	
 	while(1)
 	{
-		
-		if(key_irq)
+
+		if(pw.into_screen_off_flag  && !pw.resume_flag) // 请求熄屏：（并且没有恢复请求，可以防止临界冲突）
 		{
-			key_irq = 0;
-			NVIC_DisableIRQ(EXTI4_IRQn);     // PA4
-			NVIC_DisableIRQ(EXTI9_5_IRQn);   // PA6
-			
-			/*模拟运动触发恢复*/
-			
-			no_step_count = 0;
-			into_stop_flag = 0;
-			now_flag = 0;//置状态位
-			resume_flag = 0;
-			time_count_flag = 0;
-			time_count_flag = 0;
-			time_count_s = 0;
-			time_count_ms  = 0;
-			
-			/*恢复当前任务*/
-			switch(current_page)
-			{
-				case PAGE_HOME:    		vTaskResume(TaskHandle_FirstPage_Clock); break;
-				case PAGE_MENU:    		vTaskResume(TaskHandle_Menu); break;
-				case PAGE_SETTING: 		vTaskResume(TaskHandle_Setting); break;
-				case PAGE_SETTIME: 		vTaskResume(TaskHandle_SetTime); break;
-				case PAGE_STOPWATCH: 	vTaskResume(TaskHandle_Stopwatch); break;
-				case PAGE_DINO:    		vTaskResume(TaskHandle_Dino); break;
-				case PAGE_FLASH:   		vTaskResume(TaskHandle_Flash); break;
-				case PAGE_MUSIC:   		vTaskResume(TaskHandle_Music); break;
-				case PAGE_BLUEREMOTE: vTaskResume(TaskHandle_BlueRemote); break;
-				default: break;
-			}
-			
-			vTaskDelay(pdMS_TO_TICKS(300));
-			
-			key_open_flag = 1;
-		}
-		
-		if(time_count_flag == 1 && resume_flag == 0)//从正常状态到屏幕超时，熄屏只跑一个计步，其他任务全部挂起
-		{
-			// 挂起显示的任务，惟独保留�?个计步任�?
+			pw.into_screen_off_flag = 0;	// 清除请求标志位，防止重复触发
+
+			// 打开外部中断（按键 / 抬腕（运动）唤醒源）： PA4 + PA6 的中断
+				NVIC_EnableIRQ(EXTI4_IRQn);
+				NVIC_EnableIRQ(EXTI9_5_IRQn);
+
+			// 挂起显示的任务，惟独保留一个计步任务
 			switch(current_page) {
-        case PAGE_HOME:    		vTaskSuspend(TaskHandle_FirstPage_Clock); break;
-        case PAGE_MENU:    		vTaskSuspend(TaskHandle_Menu); break;
-        case PAGE_SETTING: 		vTaskSuspend(TaskHandle_Setting); break;
-        case PAGE_SETTIME: 		vTaskSuspend(TaskHandle_SetTime); break;
-        case PAGE_STOPWATCH: 	vTaskSuspend(TaskHandle_Stopwatch); break;
-        case PAGE_DINO:    		vTaskSuspend(TaskHandle_Dino); break;
-        case PAGE_FLASH:   		vTaskSuspend(TaskHandle_Flash); break;
+        		case PAGE_HOME:    		vTaskSuspend(TaskHandle_FirstPage_Clock); break;
+       			case PAGE_MENU:    		vTaskSuspend(TaskHandle_Menu); break;
+       			case PAGE_SETTING: 		vTaskSuspend(TaskHandle_Setting); break;
+        		case PAGE_SETTIME: 		vTaskSuspend(TaskHandle_SetTime); break;
+        		case PAGE_STOPWATCH: 	vTaskSuspend(TaskHandle_Stopwatch); break;
+       			case PAGE_DINO:    		vTaskSuspend(TaskHandle_Dino); break;
+      			case PAGE_FLASH:   		vTaskSuspend(TaskHandle_Flash); break;
 				case PAGE_MUSIC:   		vTaskSuspend(TaskHandle_Music); break;
-				case PAGE_BLUEREMOTE: vTaskSuspend(TaskHandle_BlueRemote); break;
-        default: break;
-														}
+				case PAGE_BLUEREMOTE:	vTaskSuspend(TaskHandle_BlueRemote); break;
+      		    default: break;
+				}
+				// 熄屏
 				OLED_Clear();
 				OLED_Update();
-				
 		}
 		
-		
-		if(resume_flag)//运动触发（有走动的动作就会触发）
+
+
+		if(pw.into_stop_flag)  // 请求停机：进入停机的请求标志已置位，要准备进 STOP
 		{
-			time_count_flag = 0;
-			time_count_s = 0;
-			time_count_ms  = 0;
-			
-			// #1.是从“熄屏，只有计步任务在运行中被触�?
-			if(resume_flag == 1)
-			{
-				/*判断是否抬腕*//*暂改*/
-				if(MPU6050_Gesture_IsWristRaise() == 0)//未检测到抬腕 
-				{
-					resume_flag = 0;//说明没恢复，不会再进入这个大if语块，相当于消除这个触发标志�?
-					time_count_flag = 1;//标志位手动恢复置�?
-					continue;
-					/*上面两个标志位满足条件，直接跳到又进入一次任务挂起�?�熄屏只跑一个计步任�?*/
-				}
-				/*�?测到抬腕*/
-				/*要从“熄屏，只有计步任务在运行�?�恢复正�?*/
-				now_flag = 0;//置状态位
-				resume_flag = 0;
-					/*恢复当前任务*/
-////////////////				vTaskResume(TaskHandle_Step_Counting);/*注意：这里计步任务也要恢复，因为是从停机恢复�?*/
-				switch(current_page)
-				{
-					case PAGE_HOME:    		vTaskResume(TaskHandle_FirstPage_Clock); break;
-					case PAGE_MENU:    		vTaskResume(TaskHandle_Menu); break;
-					case PAGE_SETTING: 		vTaskResume(TaskHandle_Setting); break;
-					case PAGE_SETTIME: 		vTaskResume(TaskHandle_SetTime); break;
-					case PAGE_STOPWATCH: 	vTaskResume(TaskHandle_Stopwatch); break;
-					case PAGE_DINO:    		vTaskResume(TaskHandle_Dino); break;
-					case PAGE_FLASH:   		vTaskResume(TaskHandle_Flash); break;
-					case PAGE_MUSIC:   		vTaskResume(TaskHandle_Music); break;
-					case PAGE_BLUEREMOTE: vTaskResume(TaskHandle_BlueRemote); break;
-					default: break;
-				}
-			}
-			// #2.是从“停机�?�中被触�?
-			else if(resume_flag == 2)
-			{
-				/*不用管，反正停机恢复后是�? 进入停机 的代码后面开始运行，只要置个标志位就行了*/
-			}
-			
-		}
-		
-		if(into_stop_flag == 1)//进入停机的标志位置一了，要进入停�?
-		{
-			into_stop_flag  = 0;
+			pw.into_stop_flag  = 0;	// 清零请求标志位，防止重复触发
+
+			// 打开外部中断（按键 / 抬腕（运动）唤醒源）： PA4 + PA6 的中断
+			NVIC_EnableIRQ(EXTI4_IRQn);
+			NVIC_EnableIRQ(EXTI9_5_IRQn);
 			
 			HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5,GPIO_PIN_RESET);
 			
-			//停机前的准备
-			Prepare_To_Sleep();
+			// 停机前的准备
+			Prepare_To_STOP();
 			
-////////			HAL_GPIO_WritePin(GPIOA, GPIO_PIN_3, GPIO_PIN_RESET);
+			// HAL_GPIO_WritePin(GPIOA, GPIO_PIN_3, GPIO_PIN_RESET);
 			
-			//进入停机
+			// 进入停机
 			HAL_PWR_EnterSTOPMode(PWR_LOWPOWERREGULATOR_ON,PWR_STOPENTRY_WFI);
 																													
-			//停机恢复�?
-			Resume_After_Sleep();
+			// 停机恢复（唤醒后从这里继续）
+			/* 注意：停机恢复只能是中断、RTC闹钟响之类触发 */
+			Resume_After_STOP();
 			
-////////			HAL_GPIO_WritePin(GPIOA, GPIO_PIN_3, GPIO_PIN_SET);
+			// HAL_GPIO_WritePin(GPIOA, GPIO_PIN_3, GPIO_PIN_SET);
 			
-			/*本次唤醒来自停机*/
-			resume_flag = 2;/*是从停机中被触发�?*/
-			
-			if(MPU6050_Gesture_IsWristRaise() == 0)//未检测到抬腕 /*暂改*/
-			{
-				resume_flag = 0;
-				time_count_flag = 1;//标志位手动恢复置�?
-				vTaskResume(TaskHandle_Step_Counting);/*注意：这里计步任务也要恢复，因为是从停机恢复�?*/
-				now_flag = 1;//设置状�?�位
-				continue;
-				/*上面两个标志位满足条件，直接跳到又进入一次任务挂起�?�熄屏只跑一个计步任�?*/
-			}
-			
-			 // 恢复之前挂起的任�?
-			vTaskResume(TaskHandle_Step_Counting);
-			switch(current_page) {
-        case PAGE_HOME:   		 vTaskResume(TaskHandle_FirstPage_Clock); break;
-        case PAGE_MENU:   		 vTaskResume(TaskHandle_Menu); break;
-        case PAGE_SETTING:		 vTaskResume(TaskHandle_Setting); break;
-        case PAGE_SETTIME:		 vTaskResume(TaskHandle_SetTime); break;
-        case PAGE_STOPWATCH:	 vTaskResume(TaskHandle_Stopwatch); break;
-        case PAGE_DINO:   		 vTaskResume(TaskHandle_Dino); break;
-        case PAGE_FLASH:  		 vTaskResume(TaskHandle_Flash); break;
-				case PAGE_MUSIC:  		 vTaskResume(TaskHandle_Music); break;
-				case PAGE_BLUEREMOTE:  vTaskResume(TaskHandle_BlueRemote); break;
-				
-        default: break;
-			/*准备恢复亮屏*/
-				now_flag = 0;
-				time_count_flag = 0;
-				time_count_s = 0;
-				time_count_ms = 0;
-				
-
-    }
-			
-			
+			/* 本次唤醒来自停机 */
+			pw.resume_flag = 2;  /* 给恢复请求标志位赋值 */
+			continue;	// continue 后就是跳转到 while 的开头，带着resume_flag这个请求标志位，会进入下面的恢复逻辑
 		}
 		
+
+		if(pw.resume_flag) // 请求恢复：要从 低功耗状态 恢复到 正常状态
+		{
+			pw.into_screen_off_flag = 0;	// 清除 熄屏请求标志位
+
+			// #情况1. 是从 「 熄屏，只有计步任务在运行 」 中被触发的恢复
+			if(pw.resume_flag == 1)
+			{
+				if(int_type == INT_KEY)	// 如果是按键中断触发的恢复
+				{
+					pw.resume_flag = 0;		// 清除恢复标志位，避免重复触发
+					int_type = INT_NONE;	// 清除中断类型标志位，避免重复触发
+
+					pw.key_open_flag = 1;	// 允许心跳任务里的按键轮询扫描
+
+					// 关闭 PA4（EXTI4）和 PA6（EXTI9_5）中断
+					NVIC_DisableIRQ(EXTI4_IRQn);     // PA4
+					NVIC_DisableIRQ(EXTI9_5_IRQn);   // PA6
+
+					pw.now_flag = 0; // 置状态位为 正常状态
+					restore_to_normal(0);	// 恢复到正常状态，0 = 唤醒前计步任务没被挂起（从「熄屏只跑计步」醒），不用恢复
+					continue;	// 这个 continue 是为了跳过下面的恢复逻辑，直接回到 while(1) 的开头，继续轮询
+				}
+
+				else if(int_type == INT_MOTION)	// 如果是抬腕中断触发的恢复
+				{
+					int_type = INT_NONE;	// 清除中断类型标志位，避免重复触发
+						
+					if(MPU6050_Gesture_IsWristRaise() == 0) // 检测是否真正是抬腕 -0：未检测到抬腕（只是误入） -1：检测到抬腕
+					{
+						pw.resume_flag = 0; // 因为未检测到抬腕，恢复标志位重新置 0，不会再进入这个大if语块，相当于消除这个中断触发标志位
+						pw.into_screen_off_flag = 1; // 因为要重进熄屏状态，所以把 请求「 熄屏，只有计步任务在运行 」的标志位重新置回 1
+						pw.now_flag = 1;  	// 置状态位为 熄屏只跑计步
+						continue;	// 这个 continue 是为了跳过下面的恢复逻辑，直接回到 while(1) 的开头，继续轮询
+						/* 上面两个标志位满足条件，直接返回while循环然后再跳到进入「 熄屏，只有计步任务在运行 」的处理函数块 */
+					}
+					
+					/* 没进入上面的 if，说明是真正的抬腕了，而且这里是从 「 熄屏，只有计步任务在运行 」 中被触发的恢复 */
+				
+					/* 从「 熄屏，只有计步任务在运行 」恢复到 正常状态 的处理 */
+					pw.now_flag = 0; // 置状态位
+					pw.resume_flag = 0;	// 重新置恢复标志位为 0，避免重复触发
+					
+					restore_to_normal(0);	// 恢复到正常状态，0 = 唤醒前计步任务没被挂起（从「熄屏只跑计步」醒），不用恢复
+				}
+			}
+			
+			// #情况2. 从 STOP（停机）中被唤醒
+			else if(pw.resume_flag == 2)
+			{
+				if(int_type == INT_KEY)	// 如果是按键中断触发的恢复
+				{
+					pw.resume_flag = 0;		// 清除恢复标志位，避免重复触发
+					int_type = INT_NONE;	// 清除中断类型标志位，避免重复触发
+
+					pw.key_open_flag = 1;	// 允许心跳任务里的按键轮询扫描
+
+					// 关闭 PA4（EXTI4）和 PA6（EXTI9_5）中断
+					NVIC_DisableIRQ(EXTI4_IRQn);     // PA4
+					NVIC_DisableIRQ(EXTI9_5_IRQn);   // PA6
+
+					pw.now_flag = 0; // 置状态位为 正常状态
+					restore_to_normal(1);	// 恢复到正常状态， 1 = 唤醒前计步任务被 Prepare_To_Sleep 挂起了（从 STOP 醒），需要恢复
+					continue;	// 这个 continue 是为了跳过下面的恢复逻辑，直接回到 while(1) 的开头，继续轮询
+				}
+
+				else if(int_type == INT_MOTION)	// 如果是抬腕中断触发的恢复
+				{
+					int_type = INT_NONE;	// 清除中断类型标志位，避免重复触发
+
+					if(MPU6050_Gesture_IsWristRaise() == 0) // 检测是否真正是抬腕 -0：未检测到抬腕（只是误入） -1：检测到抬腕
+					{
+						// 这里是没有检测到抬腕（误触发）的处理：改成进入熄屏
+
+						pw.resume_flag = 0;	// 因为未检测到抬腕，恢复标志位重新置 0，亦即标记没有恢复，从而不会再进入那个处理运动触发中断的函数块，相当于消除这个请求标志位
+						pw.into_screen_off_flag = 1;  // 手动置这个 请求进入 “熄屏只跑计步”态 的请求标志位，下次轮询检测到，就进入「熄屏只跑计步」的处理					
+						pw.now_flag = 1;  	// 置状态位为 熄屏只跑计步
+						
+						vTaskResume(TaskHandle_Step_Counting);	// 重新恢复计步任务
+						// （因为从 STOP 醒，计步任务被挂起了，而我们的思路是，误触就要去进入熄屏，而不是重返 STOP）
+
+						// 带着上面的请求标志位去跳转到while(1)的开头，继续轮询，下一次轮询就会进入「熄屏只跑计步」的处理函数块
+						continue;	// 这个 continue 是为了跳过下面的恢复逻辑，直接回到 while(1) 的开头，继续轮询
+					}
+					/* 没进入上面的 if，说明是真正的抬腕了，而且这里是从 STOP（停机）中被唤醒 */				
+					/* 从 STOP（停机）恢复到 正常状态 的处理 */
+					pw.now_flag = 0; // 置状态位 为 正常状态
+					pw.resume_flag = 0;	// 重新置恢复标志位（请求标志位）为 0，避免重复触发
+					restore_to_normal(1);	// 恢复到正常状态， 1 = 唤醒前计步任务被 Prepare_To_Sleep 挂起了（从 STOP 醒），需要恢复
+				}
+			}
+		}
+		
+
+		
+
+
 		else
 		{
 		// ==============================================
 		// 正常页面逻辑（只有不在睡眠时才执行）
 		// ==============================================
 			if(xQueueReceive(Queue_PageSwitch,&target_page,pdMS_TO_TICKS(10)) == pdPASS)
-				/*注意！：只有在那个队列又被写入时候才会执行以下，�?以这是同步事件阻塞！*/
-				//阻塞等待页面切换消息：一旦有队列有被写入，就执行，这时的target_page就被写入新的值了
+				/* 注意：只有在那个队列又被写入时候才会执行以下，所以这是同步事件阻塞！*/
+				// 阻塞等待页面切换消息：一旦有队列有被写入，就执行，这时的 target_page 就被写入新的值了
 			{
 	
 				// ==================== 统一切换流程 ====================
@@ -747,7 +755,7 @@ void Task_PageManager(void *argument)
 				{
 					switch(target_page)
 					{
-							case PAGE_HOME: 	   xTaskCreate( FirstPage_Clock,"Task_FirstPage_Clock", 128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_FirstPage_Clock);
+							case PAGE_HOME: 	 xTaskCreate( FirstPage_Clock,"Task_FirstPage_Clock", 128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_FirstPage_Clock);
 																	break;
 							case PAGE_MENU:    	 xTaskCreate( Menu,"Task_Menu",128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Menu);
 																	break;
@@ -786,27 +794,36 @@ void Task_PageManager(void *argument)
 
 
 
-/*外部中断回调函数*/
+/* 外部中断回调函数 */
+// 生产者（置请求标志位）
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
-  if(GPIO_Pin == GPIO_PIN_1)//是外部中�?1触发�?
+  if(GPIO_Pin == GPIO_PIN_1) // MPU6050 的运动中断
 	{
-		time_count_flag = 0;
-		time_count_s = 0;
-		time_count_ms  = 0;
-		if(now_flag == 1)//是从“熄屏，只有计步任务在运行�?�中被触发中�?
+		int_type = INT_MOTION;	// 标记中断类型标志位 为 运动中断
+
+		if(pw.now_flag == 1) // 是从  “熄屏，只有计步任务在运行”  中触发的 运动中断
 		{
-			resume_flag = 1;
+			pw.resume_flag = 1;	// 置 恢复请求标志位 为 1
 		}
-		else if(now_flag == 2)//是从“停机�?�中被触发中�?
+		else if(pw.now_flag == 2) // 是从  “停机”  中触发的 运动中断
 		{
-			resume_flag = 2;
+			pw.resume_flag = 2;	// 置 恢复请求标志位 为 2
 		}
 	}
 	
-	if(GPIO_Pin == GPIO_PIN_4)
+	if(GPIO_Pin == GPIO_PIN_4)	// 按键（开机键）的中断
 	{
-		key_irq = 1;
+		int_type = INT_KEY;	// 标记中断类型标志位 为 按键中断
+		
+		if(pw.now_flag == 1) // 是从  “熄屏，只有计步任务在运行”  中触发的 按键中断
+		{
+			pw.resume_flag = 1;	// 置 恢复请求标志位 为 1
+		}
+		else if(pw.now_flag == 2) // 是从  “停机”  中触发的 按键中断
+		{
+			pw.resume_flag = 2;	// 置 恢复请求标志位 为 2
+		}
 	}
 
 }
@@ -857,21 +874,13 @@ int main(void)
 	HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_1);  // 只开这一次！
 	Buzzer_SetFreq(0);     // 上电立刻静音
 
-	HAL_GPIO_WritePin(GPIOB,GPIO_PIN_13,GPIO_PIN_SET);//弿机马上给CTL�?1
+	HAL_GPIO_WritePin(GPIOB,GPIO_PIN_13,GPIO_PIN_SET);//弿机马上给CTL�?1
 
 	My_Init();
 
 	uint8_t n=0;
 	
 
-
-
-//////			xTaskCreate(step_counting_function, // 函数指针, 任务函数
-//////							"step_counting_function", // 任务的名�?
-//////							4096, // 栈大�?,单位为word,10表示40字节
-//////							NULL, // 调用任务函数时传入的参数
-//////							 (osPriority_t) osPriorityNormal,    // 优先�?
-//////							&handle_step_counting_function); // 任务句柄, 以后使用它来操作这个任务
 	
   /* USER CODE END 2 */
 
@@ -893,126 +902,14 @@ int main(void)
   while (1)
   {
 	
-//////////		Clkflag1=FirstPage_Clock();/*进入主页光标操作函数*/
-//////////		if(Clkflag1==1){Menu();}/*进入菜单界面光标操作*/
-//////////		else if(Clkflag1==2){SettingPage();}/*进入“设置⿝界面光标操使*/
-//////////		else{}
-	
-		/*【任务函数测试�?�主页任务函数测�?*/
-//		My_Main();
-		
-		/*【任务函数测试�?�计步任务函数测�?*/
-//		step_counting_function();
-		
-		
 
 		
-
-		/*抬腕亮屏测试------------------------------*/
-
-////////////		if(time_count_flag == 1)
-////////////		{
-////////////			Enter_StopMode();
-////////////			
-////////////			/*(((((((((((((原测试GetTick位置)))))))))))))*/
-////////////		
-////////////			if(MPU6050_Gesture_IsWristRaise() == 0)//未检测到抬腕
-////////////			{
-////////////				time_count_flag = 1;//标志位手动恢复置�?
-////////////				continue;
-////////////			}
-
-////////////		}
-////////////		else
-////////////		{
-////////////			//显示东西�?
-////////////			n++;
-////////////			OLED_Clear();
-////////////			OLED_Printf(0,0,OLED_8X16,"run!s:%d flag:%d",time_count_s,time_count_flag);
-////////////			OLED_Update();
-////////////		
-////////////		}
-////////////			
-
-		/*------------------------------抬腕亮屏测试*/
-
-		
-		
-////////		/*计步测试-----------------------*/
-////////		if(loop_test_flag >= 50)
-////////		{
-////////			loop_test_flag=0;
-////////			Step_Counting();
-////////			OLED_Clear();
-////////			OLED_Printf(0,0,OLED_8X16,"Step:%d",step_count);
-////////			OLED_Update();
-////////		}
-		/*
-		使用注解�?
-		在循环里调用Step_Counting()函数，即可开始采样MPU6050数据同时进行计步�?
-		循环周期（也就是函数调用周期）大�?40ms即可�?
-		*/
-		/*-----------------------计步测试*/
-
-
 		
 		
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
   }
-	
-////////	////////////			/*测试用：测试GetTick()函数是否正常---------------------------------------------*/
-////////////////////////////////////////////////////			uint32_t start = GetTick();
-////////////////////////////////////////////////////			uint32_t now = 0;
-////////////////////////////////////////////////////			uint32_t last = 0;
-
-////////////////////////////////////////////////////			HAL_Delay(800);
-////////////////////////////////////////////////////			
-////////////////////////////////////////////////////			last = now;			
-////////////////////////////////////////////////////			now = GetTick();
-////////////////////////////////////////////////////			OLED_Clear();
-////////////////////////////////////////////////////			OLED_Printf(0,0,OLED_8X16,"tick:%d",now - last);
-////////////////////////////////////////////////////			OLED_Printf(0,16,OLED_8X16,"s:%d n:%d",start,now);
-////////////////////////////////////////////////////			OLED_Printf(0,32,OLED_8X16,"l:%d",last);
-////////////////////////////////////////////////////			OLED_Update();
-////////////////////////////////////////////////////			HAL_Delay(800);
-
-////////////////////////////////////////////////////			last = now;			
-////////////////////////////////////////////////////			now = GetTick();
-////////////////////////////////////////////////////			OLED_Clear();
-////////////////////////////////////////////////////			OLED_Printf(0,0,OLED_8X16,"tick:%d",now - last);
-////////////////////////////////////////////////////			OLED_Printf(0,16,OLED_8X16,"s:%d n:%d",start,now);
-////测试 原位�? crtl+F搜：“原测试GetTick位置�?///////			OLED_Printf(0,32,OLED_8X16,"l:%d",last);
-////测试 原位�? crtl+F搜：“原测试GetTick位置�?///////			OLED_Update();
-////测试 原位�? crtl+F搜：“原测试GetTick位置�?///////			HAL_Delay(800);
-////测试 原位�? crtl+F搜：“原测试GetTick位置�?///////			
-////测试 原位�? crtl+F搜：“原测试GetTick位置�?///////			last = now;			
-////测试 原位�? crtl+F搜：“原测试GetTick位置�?///////			now = GetTick();
-////测试 原位�? crtl+F搜：“原测试GetTick位置�?///////			OLED_Clear();
-////测试 原位�? crtl+F搜：“原测试GetTick位置�?///////			OLED_Printf(0,0,OLED_8X16,"tick:%d",now - last);
-////测试 原位�? crtl+F搜：“原测试GetTick位置�?///////			OLED_Printf(0,16,OLED_8X16,"s:%d n:%d",start,now);
-////测试 原位�? crtl+F搜：“原测试GetTick位置�?///////			OLED_Printf(0,32,OLED_8X16,"l:%d",last);
-////测试 原位�? crtl+F搜：“原测试GetTick位置�?///////			OLED_Update();
-////////////////////////////////////////////////////			HAL_Delay(800);
-////////////////////////////////////////////////////			
-////////////////////////////////////////////////////			last = now;			
-////////////////////////////////////////////////////			now = GetTick();
-////////////////////////////////////////////////////			OLED_Clear();
-////////////////////////////////////////////////////			OLED_Printf(0,0,OLED_8X16,"tick:%d",now - last);
-////////////////////////////////////////////////////			OLED_Printf(0,16,OLED_8X16,"s:%d n:%d",start,now);
-////////////////////////////////////////////////////			OLED_Printf(0,32,OLED_8X16,"l:%d",last);
-////////////////////////////////////////////////////			OLED_Update();
-////////////////////////////////////////////////////			HAL_Delay(800);
-////////////////////////////////////////////////////			/*---------------------------------------------测试用：测试GetTick()函数是否正常*/
-////////////////////////////////////////						
-//////////////////////////////////////////////////			//做抬腕判�? 
-//////////////////////////////////////////////////			if(MPU6050_Gesture_IsWristRaise() == 0)//如果未检测到抬腕
-//////////////////////////////////////////////////			{
-//////////////////////////////////////////////////				time_count_flag = 1;//重新手动置一
-//////////////////////////////////////////////////				continue;
-//////////////////////////////////////////////////			}
-	
 	
   /* USER CODE END 3 */
 }

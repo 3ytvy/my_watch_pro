@@ -28,9 +28,8 @@ int16_t aax=0,aay=0,aaz=0;
 
 /*-------temp_text------*/
 
-extern uint8_t loop_test_flag;	/*引自main.c*/
-extern uint8_t if_count;	/*引自main.c*/
-extern uint8_t time_count_flag;	/*引自main.c*/
+
+
 
 
 /*均值滤波-----------------------------------------------------*/
@@ -430,9 +429,9 @@ void detect_step(peak_value_t *peak,slid_reg_t *slid,axis_info_t *cur)
 				if(slid->old_sample.x>threshold_x && slid->new_sample.x<threshold_x)
 				{
 					step_count++;//计步+1
-					if(time_count_flag == 1)//确定是在“熄屏”只跑一个计步任务的时候
+					if(pw.into_screen_off_flag == 1)//确定是在“熄屏”只跑一个计步任务的时候
 					{
-						if_count++;
+						pw.if_count++;
 					}
 				}
 			}
@@ -443,9 +442,9 @@ void detect_step(peak_value_t *peak,slid_reg_t *slid,axis_info_t *cur)
 				if(slid->old_sample.y>threshold_y && slid->new_sample.y<threshold_y)
 				{
 					step_count++;//计步+1
-					if(time_count_flag == 1)//确定是在“熄屏”只跑一个计步任务的时候
+					if(pw.into_screen_off_flag == 1)//确定是在“熄屏”只跑一个计步任务的时候
 					{
-						if_count++;
+						pw.if_count++;
 					}
 				}
 			}
@@ -456,9 +455,9 @@ void detect_step(peak_value_t *peak,slid_reg_t *slid,axis_info_t *cur)
 				if(slid->old_sample.z>threshold_z && slid->new_sample.z<threshold_z)
 				{
 					step_count++;//计步+1
-					if(time_count_flag == 1)//确定是在“熄屏”只跑一个计步任务的时候
+					if(pw.into_screen_off_flag == 1)//确定是在“熄屏”只跑一个计步任务的时候
 					{
-						if_count++;
+						pw.if_count++;
 					}
 				}
 			}
@@ -590,9 +589,9 @@ void step_counting_function(void *argument)
 {
 	while(1)
 	{
-		if(loop_test_flag >= 50)
+		if(pw.loop_test_flag >= 50)
 		{
-			loop_test_flag=0;
+			pw.loop_test_flag=0;
 			Step_Counting();
 			
 ///////////////////////			OLED_Clear();

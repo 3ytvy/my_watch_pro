@@ -5,6 +5,39 @@
 #include "queue.h"
 
 
+
+/* ============ 低功耗 / 系统心跳 全局状态 ============
+   原先散落在 main.c 与各硬件文件里的一堆标志位，统一收进这一个结构体，
+   避免“一堆全局变量 + 乱码注释”看花眼。
+   结构体实例 pw 定义在 main.c；其余文件通过本文件的 extern 引用。
+   低功耗三态机由 now_flag 表示：
+     0 = 亮屏（显示任务 + 计步任务都在跑）
+     1 = 熄屏（只有计步任务在跑）
+     2 = 进入 STOP 停机
+*/
+typedef struct {
+    uint32_t Tick;                 // 【数据变量】自定义系统毫秒时钟（每次唤醒后归零）
+    uint32_t time_count_s;         // 【数据变量】 亮屏下持续“无操作+无新步数”的秒数
+    uint32_t time_count_ms;        // 【数据变量】 配合 time_count_s 计数，记录亮屏下持续“无操作+无新步数”的毫秒部分的数值
+    uint8_t  now_flag;             // 【状态标志位】状态机：0=亮屏 1=熄屏只跑计步 2=进STOP
+    uint8_t  into_screen_off_flag; // 【请求标志位】亮屏无操作一定时间，要进入“熄屏只跑计步”态的请求标志
+    uint8_t  resume_flag;          // 【请求标志位】恢复方式：1=抬腕恢复 2=STOP唤醒恢复
+    uint8_t  into_stop_flag;       // 【请求标志位】请求进入STOP
+    uint8_t  ScreenOnTime;         // 【自定义数据】自定义允许无操作持续亮屏时间
+    uint8_t  MCUOnTime;            // 【自定义数据】自定义允许无步数持续运行时间
+    uint8_t  key_open_flag;        // 【开关标志位】心跳任务里「是否轮询扫描 3 个主按键」的总开关。  - 1（亮屏/唤醒后）→ 每 1ms 调 Key_Tick() 正常扫键；  - 0（熄屏/STOP 后）→ 停掉轮询，改由按键外部中断（EXTI4/PA4）把系统唤醒。
+    uint8_t  ScreenOff_Permit;     // 【开关标志位】1=禁止自动熄屏 0=允许
+    uint8_t  if_count;             //  本秒是否有新步数（计步任务置1，每秒清零）
+    uint8_t  no_step_count;        // 【数据变量】连续无新步数的秒数
+
+    uint8_t  if_open;              // 是否亮屏
+    uint8_t  loop_test_flag;       // 计步采样周期计数
+} PowerState_t;
+
+extern PowerState_t pw;   // 定义在 main.c
+
+
+
 typedef enum{
 	PAGE_HOME   = 1,     // 首页
 	PAGE_MENU,           // 菜单

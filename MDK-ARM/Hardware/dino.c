@@ -1,4 +1,5 @@
 #include "stm32f1xx_hal.h"
+#include "public.h"
 #include "OLED.h"
 #include "Key.h"
 #include "stdlib.h"
@@ -13,10 +14,9 @@ uint8_t Jump_Pos;
 
 extern uint8_t game_Flag;
 
-extern uint8_t time_count_flag;/*引自main.c*/
-extern uint32_t time_count_ms;/*引自main.c*/
-extern uint32_t time_count_s;/*引自main.c*/
-extern uint8_t now_flag;/*引自main.c*/
+
+
+
 extern uint8_t key_irq;/*引自main.c*/
 
 double pi = 3.141592653589793;
@@ -124,16 +124,16 @@ struct Object_Position dino;
 void Show_Dino(void)
 {	
 	KeyNum=Key_GetNum();//获取键值
-		if(KeyNum !=0 && now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == 1)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == 0)
 	{
 	//亮屏计时手动复零
-	time_count_ms = 0;
-	time_count_s = 0;
+	pw.time_count_ms = 0;
+	pw.time_count_s = 0;
 	if(KeyNum==1){dino_jump_flag=1;}
 	else if(KeyNum==2){dino_jump_flag=1;}
 	else if(KeyNum==3){dino_jump_flag=1;}
