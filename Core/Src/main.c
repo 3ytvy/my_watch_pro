@@ -173,6 +173,7 @@ void My_LED_test(void *argument);
 void Prepare_To_Sleep(void);
 void Resume_After_Sleep(void);
 
+void Task_LowPower(void *argument);
 
 
 /* USER CODE END PFP */
@@ -231,7 +232,6 @@ extern int press_time;	/*引自Key.c*/
 
 
 
-// 系统心跳任务（vHeartbeatTask）：每 1ms 唤醒一次，负责亮屏计时、熄屏/STOP 判定、按键扫描
 void vHeartbeatTask(void *argument)
 {
 	while(1)
@@ -239,69 +239,61 @@ void vHeartbeatTask(void *argument)
 	
 		pw.Tick++;  // 自定义系统毫秒时钟 +1（每次唤醒后归零）
 
-			
-	 /*熄屏 + STOP 状态机-----------------------------------------------------------------------------*/
-			
-			pw.time_count_ms++;
-			if(pw.time_count_ms >= 1000)
+		pw.time_count_ms++;
+		if(pw.time_count_ms >= 1000)
+		{
+			pw.time_count_ms=0;
+			if(pw.now_flag == 0)  // 只有在正常状态时，才会进行这一秒的计数
 			{
-				pw.time_count_ms=0;
-				if(pw.now_flag == 0)  // 只有在正常状态时，才会进行这一秒的计数
+				pw.time_count_s++;
+			}
+			if(pw.now_flag == 1) /* 处于“熄屏只跑计步”态时，每秒判断这一秒有无新步数；无则 no_step_count + 1 */
+			{
+				//  只有在熄屏态时，才会进行这里的每秒判断这一秒有无新步数；无则 no_step_count+1，直到连续无新步数的秒数达到 MCUOnTime 进入 STOP
+				//  所以通过 no_step_count 达到 MCUOnTime 来进入 STOP 的前提是已经进入熄屏
+				//  流程：「 正常 」 →(长时间无操作：看pw.time_count_s)→ 「 熄屏 」  →(长时间无新步数：看pw.no_step_count)→ 「 STOP 」
+				
+				pw.time_count_s = 0;	// （可写可不写）只要进入熄屏态，不需要time_count_s，而是看no_step_count，这里把time_count_s归零，避免time_count_s累积到ScreenOnTime导致重复熄屏请求
+				
+				if(pw.if_count == 0) // 如果if_count等于0，亦即在最近一秒内，没有新步数出现
 				{
-					pw.time_count_s++;
+					pw.no_step_count++;	// 给 no_step_count（连续无新步数的秒数）加一
 				}
-
-				if(pw.now_flag == 1) /* 处于“熄屏只跑计步”态时，每秒判断这一秒有无新步数；无则 no_step_count+1 */
-				{
-					//  只有在熄屏态时，才会进行这里的每秒判断这一秒有无新步数；无则 no_step_count+1，直到连续无新步数的秒数达到 MCUOnTime 进入 STOP
-					//  所以通过 no_step_count 达到 MCUOnTime 来进入 STOP 的前提是已经进入熄屏
-					//  流程：「 正常 」 →(长时间无操作：看pw.time_count_s)→ 「 熄屏 」  →(长时间无新步数：看pw.no_step_count)→ 「 STOP 」
-					
-					pw.time_count_s = 0;	// （可写可不写）只要进入熄屏态，不需要time_count_s，而是看no_step_count，这里把time_count_s归零，避免time_count_s累积到ScreenOnTime导致重复熄屏请求
-					
-					if(pw.if_count == 0) // 如果if_count等于0，亦即在最近一秒内，没有新步数出现
-					{
-						pw.no_step_count++;	// 给 no_step_count（连续无新步数的秒数）加一
-					}
-				}
-
-				pw.if_count = 0;	// if_count 是本秒是否有新步数，每秒归零：不管亮屏还是熄屏仅跑计步，每过 1 秒都把 if_count 清零
 			}
-			
-
-			if(pw.if_count || pw.ScreenOff_Permit)  // 一旦检测到新步数，连续无步数计数清零（不连续了） || 禁止自动熄屏/STOP 时，根源性地不让 no_step_count 累积
-			{
-				// 本 if 判断随心跳进行（1ms进行一次）
-				// 以下两种情况，只要有一种成立：
-				// 		1. 检测到新步数，连续无步数计数清零（不连续了） 
-				//	    2. 禁止自动熄屏/STOP，根源性地不让 no_step_count 累积
-				// 就把「 “无操作+无新步数” 下 亮屏持续了多少秒 」和 「 连续无新步数的秒数 」直接归零
-				// 		其中「 “无操作+无新步数” 下 亮屏持续了多少秒 」积累到 ScreenOnTime ：就会进入熄屏
-				// 		其中「 连续无新步数的秒数 」积累到 MCUOnTime ：就会进入 STOP
-
-				// 这是从根源上阻止了连续无步数计数的累积，避免了连续无步数计数的累积导致的熄屏 / STOP
-
-				pw.time_count_s = 0;	// 「“无操作+无新步数” 下 亮屏持续了多少秒」直接归零，防止积累进入熄屏
-				pw.no_step_count = 0;  //  no_step_count「 连续无新步数的秒数 」直接归零，防止积累
-			}
-			
-			if(pw.now_flag == 0 && pw.time_count_s >= pw.ScreenOnTime) 
-			/* 正常状态下，「“无操作+无新步数”下亮屏持续了多少秒」的秒计数 超过 ScreenOnTime ，进入熄屏 */
-			{
-				pw.key_open_flag = 0;			// 关闭心跳任务里的「是否轮询扫描 3 个主按键」的总开关
-				pw.into_screen_off_flag = 1;	// 置熄屏请求标志位
-				pw.now_flag = 1;			    // 置状态位
-			}
-			
-			if(pw.no_step_count >= pw.MCUOnTime)  // 连续约 MCUOnTime 秒无新步数 → 进入 STOP
-			{				
-				pw.key_open_flag = 0;
-				pw.no_step_count = 0;//先归零
-				pw.into_stop_flag = 1;//要进入停机了
-				pw.now_flag = 2;//置状态位
-			}
-			
+			pw.if_count = 0;	// if_count 是本秒是否有新步数，每秒归零：不管亮屏还是熄屏仅跑计步，每过 1 秒都把 if_count 清零
+		}
 		
+		if(pw.if_count || pw.ScreenOff_Permit)  // 一旦检测到新步数，连续无步数计数清零（不连续了） || 禁止自动熄屏/STOP 时，根源性地不让 no_step_count 累积
+		{
+			// 本 if 判断随心跳进行（1ms进行一次）
+			// 以下两种情况，只要有一种成立：
+			// 		1. 检测到新步数，连续无步数计数清零（不连续了） 
+			//	    2. 禁止自动熄屏/STOP，根源性地不让 no_step_count 累积
+			// 就把「 “无操作 + 无新步数” 下 亮屏持续了多少秒 」和 「 连续无新步数的秒数 」直接归零
+			// 		其中「 “无操作+无新步数” 下 亮屏持续了多少秒 」积累到 ScreenOnTime ：就会进入熄屏
+			// 		其中「 连续无新步数的秒数 」积累到 MCUOnTime ：就会进入 STOP
+			// 这是从根源上阻止了连续无步数计数的累积，避免了连续无步数计数的累积导致的熄屏 / STOP
+			pw.time_count_s = 0;	// 「“无操作+无新步数” 下 亮屏持续了多少秒」直接归零，防止积累进入熄屏
+			pw.no_step_count = 0;  //  no_step_count「 连续无新步数的秒数 」直接归零，防止积累
+		}
+		
+		if(pw.now_flag == 0 && pw.time_count_s >= pw.ScreenOnTime) 
+		/* 正常状态下，「“无操作+无新步数”下亮屏持续了多少秒」的秒计数 超过 ScreenOnTime ，进入熄屏 */
+		{
+			pw.key_open_flag = 0;			// 关闭心跳任务里的「是否轮询扫描 3 个主按键」的总开关
+			pw.into_screen_off_flag = 1;	// 置熄屏请求标志位
+			pw.now_flag = 1;			    // 置状态位
+		}
+		
+		if(pw.no_step_count >= pw.MCUOnTime)  // 连续约 MCUOnTime 秒无新步数 → 进入 STOP
+		{				
+			pw.key_open_flag = 0;
+			pw.no_step_count = 0;//先归零
+			pw.into_stop_flag = 1;//要进入停机了
+			pw.now_flag = 2;//置状态位
+		}
+		
+	
     /*-----------------------------------------------------------------------------熄屏 + STOP 状态机*/			
 			
 			
@@ -381,8 +373,12 @@ void My_Main(void *argument)
 	//  创建页面总管任务（优先级24）	// 到freertos.c把这个函数给默认任务当任务函数
   	xTaskCreate(Task_PageManager, "Manager", 128, NULL, (osPriority_t) osPriorityNormal - 1, NULL);
 
+	// 创建低功耗消费任务（优先级24）
+	xTaskCreate(Task_LowPower, "LowPower", 128, NULL, (osPriority_t) osPriorityNormal - 1, NULL);
+
+
 	// 创建闹钟管理任务
- 	 xTaskCreate(Alarm_Manager, "Alarm_Manager", 128, NULL, (osPriority_t) osPriorityNormal - 1, NULL);
+ 	xTaskCreate(Alarm_Manager, "Alarm_Manager", 128, NULL, (osPriority_t) osPriorityNormal - 1, NULL);
 	
 	/*创建计步任务*/
 	xTaskCreate(step_counting_function,"task_step_counting", 128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Step_Counting);
@@ -459,8 +455,6 @@ void Prepare_To_STOP(void)
 void Resume_After_STOP(void)
 {
     pw.into_screen_off_flag = 0;	// 清除熄屏请求标志位
-    pw.time_count_ms = 0;	
-    pw.time_count_s = 0;
     pw.Tick = 0;
 
 	// 1. 恢复系统时钟（SystemClock_Config 把 HSI 8MHz 重新配回 72MHz）
@@ -528,14 +522,28 @@ uint8_t test = 	0;
 
 
 
-
-// 任务函数：页面总管函数
-uint8_t target_page; // 目标页面：从页面总管队列里读取到的，存放到此变量
-// 消费者（读请求标志位 + 清除请求标志位）（有时未过关之类会模拟生产者再给自己消费）
-void Task_PageManager(void *argument)
+// 任务函数：低功耗消费者（读请求标志位并做处理）
+void Task_LowPower(void *argument)
+/* 
+整体逻辑：
+while(1)
 {
-	HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5,GPIO_PIN_SET);	// 暂时未知
-	
+    块1  熄屏请求：if(into_screen_off_flag && !resume_flag)
+                       → 清标志; 开唤醒中断; 挂显示任务; OLED_Clear
+
+    块2  STOP 请求：if(into_stop_flag)
+                       → 清标志; Prepare_To_STOP(); EnterSTOPMode(WFI);
+                         ← 中断唤醒 → Resume_After_STOP();
+                         resume_flag=2; continue;   // 带恢复请求回循环头
+
+    块3  恢复请求：if(resume_flag)
+                       → 按 (resume_flag × int_type) 分 4 格：
+                          从熄屏×按键 / 从熄屏×抬腕(真→正常, 假→自产自消回熄屏)
+                          从STOP×按键  / 从STOP×抬腕(真→正常, 假→恢复计步+自产自消回熄屏)
+    vTaskDelay(10ms);
+}
+*/
+ {
 	while(1)
 	{
 
@@ -688,106 +696,112 @@ void Task_PageManager(void *argument)
 				}
 			}
 		}
-		
 
-		
+		vTaskDelay(pdMS_TO_TICKS(10));	// 10ms轮询一次
+	}
+ }
 
 
-		else
-		{
+// 任务函数：页面总管函数
+uint8_t target_page; // 目标页面：从页面总管队列里读取到的，存放到此变量
+// 消费者（读请求标志位 + 清除请求标志位）（有时未过关之类会模拟生产者再给自己消费）
+void Task_PageManager(void *argument)
+{
+	HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5,GPIO_PIN_SET);	// 暂时未知
+	
+	while(1)
+	{
 		// ==============================================
 		// 正常页面逻辑（只有不在睡眠时才执行）
 		// ==============================================
-			if(xQueueReceive(Queue_PageSwitch,&target_page,pdMS_TO_TICKS(10)) == pdPASS)
-				/* 注意：只有在那个队列又被写入时候才会执行以下，所以这是同步事件阻塞！*/
-				// 阻塞等待页面切换消息：一旦有队列有被写入，就执行，这时的 target_page 就被写入新的值了
-			{
-	
+		if(xQueueReceive(Queue_PageSwitch,&target_page,pdMS_TO_TICKS(10)) == pdPASS)
+			/* 注意：只有在那个队列又被写入时候才会执行以下，所以这是同步事件阻塞！*/
+			// 阻塞等待页面切换消息：一旦有队列有被写入，就执行，这时的 target_page 就被写入新的值了
+		{
 				// ==================== 统一切换流程 ====================
-				// #1. 删除【当前正在显示（current指向的）】的页面 （如果接下来要切换到的是响铃页，那么当前页面挂起；如果接下来要切换到的是其他（不是响铃页），那么当前页面要删掉）
-				if(target_page == PAGE_ALARM_RING)	// 如果接下来要切换到的是响铃页，那么当前页面挂起
-				{
-						ring_return_page = current_page; // 将 current_page 快照一下存进 ring_return_page
-						switch(ring_return_page)
-						{
-								case PAGE_HOME:       ring_suspended_handle = TaskHandle_FirstPage_Clock; vTaskSuspend(TaskHandle_FirstPage_Clock); break;
-								case PAGE_MENU:       ring_suspended_handle = TaskHandle_Menu; vTaskSuspend(TaskHandle_Menu); break;
-								case PAGE_SETTING:    ring_suspended_handle = TaskHandle_Setting; vTaskSuspend(TaskHandle_Setting); break;
-								case PAGE_SETTIME:    ring_suspended_handle = TaskHandle_SetTime; vTaskSuspend(TaskHandle_SetTime); break;
-								case PAGE_STOPWATCH:  ring_suspended_handle = TaskHandle_Stopwatch; vTaskSuspend(TaskHandle_Stopwatch); break;
-								case PAGE_DINO:       ring_suspended_handle = TaskHandle_Dino; vTaskSuspend(TaskHandle_Dino); break;
-								case PAGE_FLASH:      ring_suspended_handle = TaskHandle_Flash; vTaskSuspend(TaskHandle_Flash); break;
-								case PAGE_MUSIC:      ring_suspended_handle = TaskHandle_Music; vTaskSuspend(TaskHandle_Music); break;
-								case PAGE_BLUEREMOTE: ring_suspended_handle = TaskHandle_BlueRemote; vTaskSuspend(TaskHandle_BlueRemote); break;
-								default: break;
-						}
-				}
-				else	// 如果接下来要切换到的是其他（不是响铃页），那么当前页面要删掉
-				{
-						switch(current_page)
-								{
-									case PAGE_HOME: 		   vTaskDelete(TaskHandle_FirstPage_Clock); break;
-									case PAGE_MENU:        vTaskDelete(TaskHandle_Menu); break;
-									case PAGE_SETTING:     vTaskDelete(TaskHandle_Setting); break;
-									case PAGE_SETTIME:     vTaskDelete(TaskHandle_SetTime); break;
-									case PAGE_STOPWATCH:   vTaskDelete(TaskHandle_Stopwatch); break;
-									case PAGE_DINO:  		   vTaskDelete(TaskHandle_Dino); break;
-									case PAGE_FLASH:       vTaskDelete(TaskHandle_Flash); break;
-									case PAGE_MUSIC:       vTaskDelete(TaskHandle_Music); break;
-									case PAGE_BLUEREMOTE:  vTaskDelete(TaskHandle_BlueRemote); break;
-									case PAGE_ALARM_SET:   vTaskDelete(TaskHandle_Alarm_Set_UI); break;
-									case PAGE_ALARM_RING:  vTaskDelete(TaskHandle_Alarm_Ring); break;
-									default: break;
-								}
-				}
-				
-				
-				// #2.更新当前页面索引
-				current_page = target_page;
-				
-				// #3.打开目标页面
-				if(ring_suspended_handle != NULL && target_page == ring_return_page)	// 当前页面是响铃页，那么把之前页面恢复
-				{
-						vTaskResume(ring_suspended_handle);
-						ring_suspended_handle = NULL;
-				}
-				else
-				{
-					switch(target_page)
+			// #1. 删除【当前正在显示（current指向的）】的页面 （如果接下来要切换到的是响铃页，那么当前页面挂起；如果接下来要切换到的是其他（不是响铃页），那么当前页面要删掉）
+			if(target_page == PAGE_ALARM_RING)	// 如果接下来要切换到的是响铃页，那么当前页面挂起
+			{
+					ring_return_page = current_page; // 将 current_page 快照一下存进 ring_return_page
+					switch(ring_return_page)
 					{
-							case PAGE_HOME: 	 xTaskCreate( FirstPage_Clock,"Task_FirstPage_Clock", 128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_FirstPage_Clock);
-																	break;
-							case PAGE_MENU:    	 xTaskCreate( Menu,"Task_Menu",128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Menu);
-																	break;
-							case PAGE_SETTING:   xTaskCreate( SettingPage, "Task_SettingPage",128*2, NULL, (osPriority_t) osPriorityNormal + 1, &TaskHandle_Setting);
-																	break;
-							case PAGE_SETTIME:   xTaskCreate( SetTime,"Task_SetTime",128*3,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_SetTime);
-																	break;
-							case PAGE_STOPWATCH: xTaskCreate( stopwatch,"Task_stopwatch",128*3,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Stopwatch); 
-																	break;
-							case PAGE_DINO:      xTaskCreate( dinopage,"Task_dinopage", 128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Dino);
-																	break;
-							case PAGE_FLASH:     xTaskCreate( flashpage,"Task_flashpage",128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Flash);
-																	break;
-							case PAGE_MUSIC:     xTaskCreate( musicpage,"Task_musicpage",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Music);
-																	break;
-							case PAGE_BLUEREMOTE:xTaskCreate( gyro_remote_page,"Task_gyro_remote_page",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_BlueRemote);
-																	break;
-							case PAGE_ALARM_SET: xTaskCreate(Alarm_Set_UI, "Task_Alarm_Set_UI", 128*2, NULL, (osPriority_t)osPriorityNormal + 1, &TaskHandle_Alarm_Set_UI);
-																	break;
-							case PAGE_ALARM_RING:xTaskCreate(Alarm_Ring, "Task_Alarm_Ring", 128*2, NULL, (osPriority_t)osPriorityNormal + 1, &TaskHandle_Alarm_Ring);
-																	break;
-							default:
-																	break;
+							case PAGE_HOME:       ring_suspended_handle = TaskHandle_FirstPage_Clock; vTaskSuspend(TaskHandle_FirstPage_Clock); break;
+							case PAGE_MENU:       ring_suspended_handle = TaskHandle_Menu; vTaskSuspend(TaskHandle_Menu); break;
+							case PAGE_SETTING:    ring_suspended_handle = TaskHandle_Setting; vTaskSuspend(TaskHandle_Setting); break;
+							case PAGE_SETTIME:    ring_suspended_handle = TaskHandle_SetTime; vTaskSuspend(TaskHandle_SetTime); break;
+							case PAGE_STOPWATCH:  ring_suspended_handle = TaskHandle_Stopwatch; vTaskSuspend(TaskHandle_Stopwatch); break;
+							case PAGE_DINO:       ring_suspended_handle = TaskHandle_Dino; vTaskSuspend(TaskHandle_Dino); break;
+							case PAGE_FLASH:      ring_suspended_handle = TaskHandle_Flash; vTaskSuspend(TaskHandle_Flash); break;
+							case PAGE_MUSIC:      ring_suspended_handle = TaskHandle_Music; vTaskSuspend(TaskHandle_Music); break;
+							case PAGE_BLUEREMOTE: ring_suspended_handle = TaskHandle_BlueRemote; vTaskSuspend(TaskHandle_BlueRemote); break;
+							default: break;
 					}
+			}
+			else	// 如果接下来要切换到的是其他（不是响铃页），那么当前页面要删掉
+			{
+					switch(current_page)
+							{
+								case PAGE_HOME: 		   vTaskDelete(TaskHandle_FirstPage_Clock); break;
+								case PAGE_MENU:        vTaskDelete(TaskHandle_Menu); break;
+								case PAGE_SETTING:     vTaskDelete(TaskHandle_Setting); break;
+								case PAGE_SETTIME:     vTaskDelete(TaskHandle_SetTime); break;
+								case PAGE_STOPWATCH:   vTaskDelete(TaskHandle_Stopwatch); break;
+								case PAGE_DINO:  		   vTaskDelete(TaskHandle_Dino); break;
+								case PAGE_FLASH:       vTaskDelete(TaskHandle_Flash); break;
+								case PAGE_MUSIC:       vTaskDelete(TaskHandle_Music); break;
+								case PAGE_BLUEREMOTE:  vTaskDelete(TaskHandle_BlueRemote); break;
+								case PAGE_ALARM_SET:   vTaskDelete(TaskHandle_Alarm_Set_UI); break;
+								case PAGE_ALARM_RING:  vTaskDelete(TaskHandle_Alarm_Ring); break;
+								default: break;
+							}
+			}
+			
+			
+			// #2.更新当前页面索引
+			current_page = target_page;
+			
+			// #3.打开目标页面
+			if(ring_suspended_handle != NULL && target_page == ring_return_page)	// 当前页面是响铃页，那么把之前页面恢复
+			{
+					vTaskResume(ring_suspended_handle);
+					ring_suspended_handle = NULL;
+			}
+			else
+			{
+				switch(target_page)
+				{
+						case PAGE_HOME: 	 xTaskCreate( FirstPage_Clock,"Task_FirstPage_Clock", 128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_FirstPage_Clock);
+																break;
+						case PAGE_MENU:    	 xTaskCreate( Menu,"Task_Menu",128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Menu);
+																break;
+						case PAGE_SETTING:   xTaskCreate( SettingPage, "Task_SettingPage",128*2, NULL, (osPriority_t) osPriorityNormal + 1, &TaskHandle_Setting);
+																break;
+						case PAGE_SETTIME:   xTaskCreate( SetTime,"Task_SetTime",128*3,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_SetTime);
+																break;
+						case PAGE_STOPWATCH: xTaskCreate( stopwatch,"Task_stopwatch",128*3,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Stopwatch); 
+																break;
+						case PAGE_DINO:      xTaskCreate( dinopage,"Task_dinopage", 128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Dino);
+																break;
+						case PAGE_FLASH:     xTaskCreate( flashpage,"Task_flashpage",128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Flash);
+																break;
+						case PAGE_MUSIC:     xTaskCreate( musicpage,"Task_musicpage",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Music);
+																break;
+						case PAGE_BLUEREMOTE:xTaskCreate( gyro_remote_page,"Task_gyro_remote_page",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_BlueRemote);
+																break;
+						case PAGE_ALARM_SET: xTaskCreate(Alarm_Set_UI, "Task_Alarm_Set_UI", 128*2, NULL, (osPriority_t)osPriorityNormal + 1, &TaskHandle_Alarm_Set_UI);
+																break;
+						case PAGE_ALARM_RING:xTaskCreate(Alarm_Ring, "Task_Alarm_Ring", 128*2, NULL, (osPriority_t)osPriorityNormal + 1, &TaskHandle_Alarm_Ring);
+																break;
+						default:
+																break;
 				}
 			}
 		}
 		
-			//RTOS延时
+		// RTOS延时
 		vTaskDelay(pdMS_TO_TICKS(10));
-		
-	}
+	}	
+	
 }
 
 

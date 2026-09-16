@@ -1,0 +1,203 @@
+{
+  "main": {
+    "id": "a42fdf208daa167f",
+    "type": "split",
+    "children": [
+      {
+        "id": "04c32bb064eab646",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "c3844edb6d054456",
+            "type": "leaf",
+            "state": {
+              "type": "markdown",
+              "state": {
+                "file": "低功耗设计思路-灵魂篇.md",
+                "mode": "preview",
+                "source": false
+              },
+              "icon": "lucide-file",
+              "title": "低功耗设计思路-灵魂篇"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "vertical"
+  },
+  "left": {
+    "id": "71e34a8000d2e1f8",
+    "type": "split",
+    "children": [
+      {
+        "id": "b04f6a270d7414c4",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "bef3de71e59d553f",
+            "type": "leaf",
+            "state": {
+              "type": "file-explorer",
+              "state": {
+                "sortOrder": "alphabetical",
+                "autoReveal": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-folder-closed",
+              "title": "文件列表"
+            }
+          },
+          {
+            "id": "1c47d38a1a4a262d",
+            "type": "leaf",
+            "state": {
+              "type": "search",
+              "state": {
+                "query": "",
+                "matchingCase": false,
+                "explainSearch": false,
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical"
+              },
+              "icon": "lucide-search",
+              "title": "搜索"
+            }
+          },
+          {
+            "id": "b1dee21747bbedc8",
+            "type": "leaf",
+            "state": {
+              "type": "bookmarks",
+              "state": {
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-bookmark",
+              "title": "书签"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300
+  },
+  "right": {
+    "id": "2d0d10746cec3a38",
+    "type": "split",
+    "children": [
+      {
+        "id": "996126606880fe77",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "aa7e046d01bce7e4",
+            "type": "leaf",
+            "state": {
+              "type": "backlink",
+              "state": {
+                "file": "低功耗设计思路-灵魂篇.md",
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical",
+                "showSearch": false,
+                "searchQuery": "",
+                "backlinkCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-coming-in",
+              "title": "反向链接"
+            }
+          },
+          {
+            "id": "75ce8f5393ccaef4",
+            "type": "leaf",
+            "state": {
+              "type": "outgoing-link",
+              "state": {
+                "file": "低功耗设计思路-灵魂篇.md",
+                "linksCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-going-out",
+              "title": "出链"
+            }
+          },
+          {
+            "id": "0bcc5d74cb256ac5",
+            "type": "leaf",
+            "state": {
+              "type": "tag",
+              "state": {
+                "sortOrder": "frequency",
+                "useHierarchy": true,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-tags",
+              "title": "标签"
+            }
+          },
+          {
+            "id": "a2f9cc6b1c3515e8",
+            "type": "leaf",
+            "state": {
+              "type": "all-properties",
+              "state": {
+                "sortOrder": "frequency",
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-archive",
+              "title": "添加笔记属性"
+            }
+          },
+          {
+            "id": "b8c6184593162146",
+            "type": "leaf",
+            "state": {
+              "type": "outline",
+              "state": {
+                "file": "低功耗设计思路-灵魂篇.md",
+                "followCursor": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-list",
+              "title": "大纲"
+            }
+          }
+        ],
+        "currentTab": 4
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300
+  },
+  "left-ribbon": {
+    "hiddenItems": {
+      "switcher:打开快速切换": false,
+      "graph:查看关系图谱": false,
+      "canvas:新建白板": false,
+      "daily-notes:打开/创建今天的日记": false,
+      "templates:插入模板": false,
+      "command-palette:打开命令面板": false,
+      "bases:新建数据库": false
+    }
+  },
+  "active": "c3844edb6d054456",
+  "lastOpenFiles": [
+    "低功耗设计思路-灵魂篇.md.tmp.19372.0e66dca768f8",
+    "低功耗设计思路-灵魂篇.md.tmp.19372.c85e6c0504f6",
+    "低功耗设计思路-灵魂篇.md.tmp.19372.1a7b9857ff24",
+    "低功耗设计思路-灵魂篇.md.tmp.19372.adf04b5d45af",
+    "低功耗设计思路-灵魂篇.md.tmp.19372.39acfcd8647e",
+    "低功耗状态机设计文档.md",
+    "低功耗设计思路-灵魂篇.md.tmp.19372.7c36b28b2438",
+    "低功耗设计思路-灵魂篇.md",
+    "低功耗设计思路-灵魂篇.md.tmp.19372.f9fe9ce67f20"
+  ]
+}
