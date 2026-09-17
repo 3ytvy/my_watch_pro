@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "低功耗设计思路-灵魂篇.md",
-                "mode": "preview",
+                "file": "学习笔记-低功耗系统设计思路.md",
+                "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "低功耗设计思路-灵魂篇"
+              "title": "学习笔记-低功耗系统设计思路"
             }
           }
         ]
@@ -99,7 +99,7 @@
             "state": {
               "type": "backlink",
               "state": {
-                "file": "低功耗设计思路-灵魂篇.md",
+                "file": "学习笔记-低功耗系统设计思路.md",
                 "collapseAll": false,
                 "extraContext": false,
                 "sortOrder": "alphabetical",
@@ -118,7 +118,7 @@
             "state": {
               "type": "outgoing-link",
               "state": {
-                "file": "低功耗设计思路-灵魂篇.md",
+                "file": "学习笔记-低功耗系统设计思路.md",
                 "linksCollapsed": false,
                 "unlinkedCollapsed": true
               },
@@ -161,7 +161,7 @@
             "state": {
               "type": "outline",
               "state": {
-                "file": "低功耗设计思路-灵魂篇.md",
+                "file": "学习笔记-低功耗系统设计思路.md",
                 "followCursor": false,
                 "showSearch": false,
                 "searchQuery": ""
@@ -190,6 +190,9 @@
   },
   "active": "c3844edb6d054456",
   "lastOpenFiles": [
+    "低功耗设计思路-灵魂篇.md",
+    "学习笔记-低功耗系统设计思路.md",
+    "学习笔记-低功耗系统设计思路.md.tmp.19372.8f53fd62bedd",
     "低功耗设计思路-灵魂篇.md.tmp.19372.0e66dca768f8",
     "低功耗设计思路-灵魂篇.md.tmp.19372.c85e6c0504f6",
     "低功耗设计思路-灵魂篇.md.tmp.19372.1a7b9857ff24",
@@ -197,7 +200,6 @@
     "低功耗设计思路-灵魂篇.md.tmp.19372.39acfcd8647e",
     "低功耗状态机设计文档.md",
     "低功耗设计思路-灵魂篇.md.tmp.19372.7c36b28b2438",
-    "低功耗设计思路-灵魂篇.md",
     "低功耗设计思路-灵魂篇.md.tmp.19372.f9fe9ce67f20"
   ]
 }

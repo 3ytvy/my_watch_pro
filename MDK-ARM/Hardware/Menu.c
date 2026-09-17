@@ -2211,9 +2211,10 @@ void gyro_remote_page(void *argument)
 /*
 功能：
 		阻塞等待接收队列，
-		（贪睡设置，来自响铃页）				|	收到 {CMD_SNOOZE, 分钟}          → 设一个 now+分钟的"一次性"闹钟
+		（贪睡设置，来自响铃页）	    |	收到 {CMD_SNOOZE, 分钟}          → 设一个 now+分钟的"一次性"闹钟
 		（闹钟响起，来自 RTC 闹钟中断） |	收到 {CMD_FIRED}                 → 通知页面管理器切到响铃页；按循环类型决定要不要重设 ALR
-		
+
+闹钟管理队列 Queue_Alarm_Manager 等待接收的队列信息（命令）有两种：
   ┌────────────┬──────────────┬────────────────────────┬─────────────────────────────────────────────────────────────┐
   │    命令    │     来源     │          含义          │                    Alarm_Manager 做什么                     │
   ├────────────┼──────────────┼────────────────────────┼─────────────────────────────────────────────────────────────┤
@@ -2231,8 +2232,9 @@ void Alarm_Manager(void *argument)
 	AlarmMsg_t buffer;	// 实例化一个AlarmMsg_t结构体来存放队列读取到的信息
 	while(1)
 	{
-		if(pdPASS == xQueueReceive(Queue_Alarm_Manager,&buffer,portMAX_DELAY))	// 阻塞等待别的地方给队列发消息
+		if(pdPASS == xQueueReceive(Queue_Alarm_Manager,&buffer,portMAX_DELAY))	// 阻塞等待别的地方给闹钟管理队列发消息
 		{
+			// 收到消息后（消息存于buffer.cmd），判断是哪个命令
 			switch(buffer.cmd)
 			{
 				case CMD_SNOOZE:
@@ -2242,15 +2244,13 @@ void Alarm_Manager(void *argument)
 				break;
 				
 				case CMD_FIRED:
-				/* 来自 RTC 中断：结合snooze结构体（存在于SRAM）来判断是来自哪种中断 ①循环闹钟 ②一次性闹钟 ③循环闹钟的贪睡到时 ④一次性闹钟的贪睡到时*/
+				/* 来自 RTC 中断（一共有4种类型的中断）：结合snooze结构体（存在于SRAM）来判断是来自哪种中断 ①循环闹钟 ②一次性闹钟 ③循环闹钟的贪睡到时 ④一次性闹钟的贪睡到时*/
 				/* 知道是什么类型的中断，进行对应的对 RTC 的闹钟寄存器的配置和对snooze结构体的信息配置 */
 				
-				// 不管是什么类型的中断，都切换到响铃页
+				// 不管是什么类型的中断，都切换到响铃页，因为是在响铃页处理的
 				My_Send_Task_Queue(PAGE_ALARM_RING);
-				pw.ScreenOff_Permit = 1;
-				
-				break;
 
+				break;
 
 			}
 		}
@@ -2279,21 +2279,53 @@ void Send_Queue_Alarm_Manager(AlarmCmd_t cmd_to_send)
 
 
 /*ALR闹钟时间到触发的中断的中断回调函数的实现-------------------------------------------------------------------------*/
+/*
+   RTC 闹钟响
+   → 📌中断回调发 CMD_FIRED
+   → 唤醒 Alarm_Manager
+   → Alarm_Manager 处理，发 PAGE_ALARM_RING
+   → 唤醒 Task_PageManager
+   → Task_PageManager 挂起当前页，创建响铃页
+*/
+/*
+RTC 中断来的时候，系统里有三个角色：
+┌─────────────────────────────────────────────────────────────────────────────────────────┐
+│ 角色			│	是谁												│   状态			
+│─────────────────────────────────────────────────────────────────────────────────────────│
+│ 被打断的任务   │	 CPU正在跑的那个任务 								  │ 正在 Running	 │
+│─────────────────────────────────────────────────────────────────────────────────────────│
+│ 中断			│	RTC 闹钟回调										│     正在跑	    │
+│─────────────────────────────────────────────────────────────────────────────────────────│
+│ 被唤醒的任务	 │	 正在等 Queue_Alarm_Manager 的任务（Alarm_Manager）	  │	 原来 Blocked	 │
+└─────────────────────────────────────────────────────────────────────────────────────────┘
+*/
 void HAL_RTC_AlarmAEventCallback(RTC_HandleTypeDef *hrtc)
 {
 	AlarmMsg_t msg = {0};
 	msg.cmd = CMD_FIRED;
 	
-	// 定义局部变量xHigherPriorityTaskWoken，是用于给portYIELD_FROM_ISR()函数，决定要不要切换任务（如果下面发送队列导致唤醒了比当前被打断的任务的优先级更高的任务）
+	// 定义局部变量xHigherPriorityTaskWoken
+	// 它是一个“标记”，用来记一件事：这次发队列，有没有唤醒一个比当前被打断任务优先级更高的任务
+	// 默认值给 pdFALSE
 	BaseType_t xHigherPriorityTaskWoken = pdFALSE;
+	
 	xQueueSendToBackFromISR(Queue_Alarm_Manager,&msg,&xHigherPriorityTaskWoken);
-	/*这个函数的第三个参数（输出参数）： 
-			1. 如果入队操作唤醒了比 “被打断的那个任务” 优先级更高的任务 → 标记为`pdTRUE`
-			2. 没有唤醒更高优先级任务 → 标记为`pdFALSE`*/
+	/*这个函数的第三个参数（输出参数 xHigherPriorityTaskWoken）： 
+			1. 如果本次发队列操作唤醒了比 “被打断的当前任务” 优先级更高的任务 → 标记为`pdTRUE`
+			2. 没有唤醒任何任务，或被唤醒的任务优先级不高于被打断任务 → 标记为 `pdFALSE`
+	*/
+
 	portYIELD_FROM_ISR( xHigherPriorityTaskWoken );
-	/* （如果下面发送队列导致唤醒了比当前被打断的任务的优先级更高的任务）
-		  pdTRUE`：中断退出后，立刻切到刚唤醒的高优先级任务。
-`			pdFALSE`：中断退出后，回到刚才被打断的任务继续跑，高优先级任务要等到下一次调度机会才跑。 */
+	/* portYIELD_FROM_ISR() 宏的作用：
+		1. 如果 xHigherPriorityTaskWoken == pdTRUE → 中断退出后，调度器从就绪链表里挑优先级最高的任务来跑。
+		2. 如果 xHigherPriorityTaskWoken == pdFALSE → 中断退出后，回到刚才被打断的任务继续跑，高优先级任务要等到下一次调度机会才跑。
+    注意：
+		xHigherPriorityTaskWoken 只决定“中断退出后立刻切不切”，重点是“立刻切”，它并不决定“这个任务能不能跑”。
+		就算不立即切，等当前那个任务跑完阻塞，就轮到闹钟管理任务了，它也能跑，只是要等到下一次调度机会。
+		xQueueSendToBackFromISR发送队列唤醒了闹钟管理任务，本质是把闹钟管理任务从阻塞态变成就绪态，
+		xHigherPriorityTaskWoken 只决定根据闹钟管理任务（被唤醒的任务）和当前被打断任务的优先级，决定中断退出后是立刻切到闹钟管理任务（也就是立马调动一次调度器），还是继续跑当前被打断任务。
+	*/
+
 }
 
 /*-------------------------------------------------------------------------ALR闹钟时间到触发的中断的中断回调函数的实现*/
@@ -2428,7 +2460,7 @@ void Alarm_Set_UI(void *argument)
 
         OLED_Update();
 				
-				vTaskDelay(pdMS_TO_TICKS(50));
+		vTaskDelay(pdMS_TO_TICKS(50));
     }
 }
 
@@ -2460,14 +2492,18 @@ void Alarm_Ring_UI(void)
 /*任务函数：响铃页面任务-------------------------------------------------------------------------*/
 void Alarm_Ring(void *argument)
 {
-	extern AlarmConfig_t g_alarm;
+	extern AlarmConfig_t g_alarm;	// 引入闹钟配置结构体（内有闹钟配置信息）
+	extern SnoozeState_t snooze;	// 引入贪睡状态结构体（内有关于贪睡的信息）
+
 	extern void Alarm_Apply(void);
 	extern void Snooze_Save(void);
 	extern void Alarm_Save(void);
-	extern SnoozeState_t snooze;
+
 	extern PAGE_NUM ring_return_page;
 	
-	// 开启蜂鸣器（待写，AI不用看这里）
+	pw.ScreenOff_Permit = 1;	// 禁止屏幕熄灭
+
+	/* --- 开启蜂鸣器 ---（待写，AI不用看这里） */
 	
 	while(1)
 	{
@@ -2481,54 +2517,58 @@ void Alarm_Ring(void *argument)
 		{
 			key_irq = 1;
 		}
+		
 		// 亮屏情况下判断按下哪个键
 		if(KeyNum != 0 && pw.now_flag == 0)
 		{
 			/* （待写）停止蜂鸣器 */
 			
-				//亮屏计时手动复零
-					pw.time_count_ms = 0;
-					pw.time_count_s = 0;
-			if(KeyNum == 1 || KeyNum == 2) // 上一项 或 下一项
+			//亮屏计时手动复零
+			pw.time_count_ms = 0;
+			pw.time_count_s = 0;
+			
+			if(KeyNum == 1 || KeyNum == 2) // 上一项 或 下一项 ：请求贪睡
 			{
-				Send_Queue_Alarm_Manager(CMD_SNOOZE);
-
-				My_Send_Task_Queue(ring_return_page);
+				Send_Queue_Alarm_Manager(CMD_SNOOZE); // 发送贪睡命令给闹钟管理任务：设置一个贪睡闹钟
+				My_Send_Task_Queue(ring_return_page); // 发送消息给页面管理任务：切回响铃页之前的页面
 			}
+			
 			else if(KeyNum == 3) // 确认 → 关闭闹钟
 			{
-				if(snooze.active)
+				if(snooze.active) // 是贪睡闹钟
 				{
-					if(snooze.for_recurring)	// ③循环闹钟的贪睡到时
+					if(snooze.for_recurring)	// ③📌循环闹钟的贪睡到时
 					{
 						snooze.active = 0;		// 贪睡结束，清除标记
 						Snooze_Save();
-						Alarm_Apply();			// 恢复循环闹钟（每日重新生效）
+						Alarm_Apply();			// 配置闹钟信息：恢复循环闹钟（每日重新生效）
 					}
-					else	// ④一次性闹钟的贪睡到时
+					else	// ④📌一次性闹钟的贪睡到时
 					{
+						snooze.active = 0;		// 贪睡结束，清除标记
 						g_alarm.enabled = 0;	// 一次性闹钟到此结束
 						Alarm_Save();
-						snooze.active = 0;
 						Snooze_Save();
-						Alarm_Apply();			// 撤防 ALR
+						Alarm_Apply();			// 配置闹钟信息：关闭闹钟
 					}
 				}
-				else // snooze.active == 0
+
+				else // snooze.active == 0	即系不是贪睡闹钟
 				{
-					if(g_alarm.recur == ALARM_DAILY)	// ①循环闹钟
+					if(g_alarm.recur == ALARM_DAILY)	// ①📌循环闹钟
 					{
-						// 循环闹钟：ALR 仍每日生效，无需处理
+						;// 无须处理，循环闹钟（每日重新生效）
 					}
-					else	// ②一次性闹钟
+					else	// ②📌一次性闹钟
 					{
 						g_alarm.enabled = 0;	// 一次性闹钟到此结束
 						Alarm_Save();
-						Alarm_Apply();			// 撤防 ALR
+						Alarm_Apply();			// 配置闹钟信息：关闭闹钟
 					}
 				}
+				
 				OLED_Clear(); OLED_Update();
-				My_Send_Task_Queue(ring_return_page);
+				My_Send_Task_Queue(ring_return_page); // 发送消息给页面管理任务：切回响铃页之前的页面
 			}
 		}
 		vTaskDelay(pdMS_TO_TICKS(50));		
