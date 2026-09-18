@@ -228,12 +228,12 @@ void FirstPage_Clock(void *argument)//注意这个函数它的返回值是int，
 			
 			//Clkflag是选中哪一项的标志位，当光标选中“菜单”时，Clkflag=1，当光标选中“设置”时，Clkflag=2
 			
-			if(KeyNum !=0 && pw.now_flag == 1)
+			if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
 			{
 				key_irq = 1;
 			}
 			//判断按下哪个键（在亮屏情况下）
-			else if(KeyNum != 0 && pw.now_flag == 0)
+			else if(KeyNum != 0 && pw.now_flag == NORMAL)
 			{
 				//亮屏计时手动复零
 				pw.time_count_ms = 0;
@@ -377,12 +377,12 @@ void SettingPage(void *argument)
 	//那么SetFlag_Temp就既能说明 已经按下了“确认”，并且它的值指示了是光标选中了哪个选项
 		
 	KeyNum=Key_GetNum();
-		if(KeyNum !=0 && pw.now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
 		{
 			key_irq = 1;
 		}
 	//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == NORMAL)
 		{
 			//亮屏计时手动复零
 				pw.time_count_ms = 0;
@@ -714,12 +714,12 @@ void Menu(void *argument)
 			OLED_Clear();
 			KeyNum=Key_GetNum();
 			uint8_t menu_flag_temp=0;//临时标志位，原理同上，用于确认时候的
-		if(KeyNum !=0 && pw.now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == NORMAL)
 		{
 			//亮屏计时手动复零
 				pw.time_count_ms = 0;
@@ -1019,12 +1019,12 @@ void stopwatch(void *argument)
 	uint8_t stopwatch_flag_temp=0;
 	KeyNum=Key_GetNum();
 		
-		if(KeyNum !=0 && pw.now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == NORMAL)
 		{
 			//亮屏计时手动复零
 				pw.time_count_ms = 0;
@@ -1267,12 +1267,12 @@ void dinopage(void *argument)
 		{KeyNum=Key_GetNum();}
 		
 		
-		if(KeyNum !=0 && pw.now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == NORMAL)
 		{
 			//亮屏计时手动复零
 				pw.time_count_ms = 0;
@@ -1416,12 +1416,12 @@ void flashpage(void *argument)
 		uint8_t flash_Flag_Temp=0;
 		KeyNum=Key_GetNum();
 		
-		if(KeyNum !=0 && pw.now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == NORMAL)
 		{
 				//亮屏计时手动复零
 					pw.time_count_ms = 0;
@@ -1779,12 +1779,12 @@ void musicpage(void *argument)
 		uint8_t flash_Flag_Temp=0;
 		KeyNum=Key_GetNum();
 		
-		if(KeyNum !=0 && pw.now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == NORMAL)
 		{
 			//亮屏计时手动复零
 				pw.time_count_ms = 0;
@@ -2232,10 +2232,19 @@ void Alarm_Manager(void *argument)
 	AlarmMsg_t buffer;	// 实例化一个AlarmMsg_t结构体来存放队列读取到的信息
 	while(1)
 	{
+		/* #1. 事件驱动：无限阻塞等待队列
+			  非 NORMAL 期间和 NORMAL 期间发来的信息都可读到，但是非 NORMAL 期间发来的信息等世界还未恢复成 NORMAL 才去处理，否则一直阻塞在下面 while 里 */
 		if(pdPASS == xQueueReceive(Queue_Alarm_Manager,&buffer,portMAX_DELAY))	// 阻塞等待别的地方给闹钟管理队列发消息
 		{
-			// 收到消息后（消息存于buffer.cmd），判断是哪个命令
-			switch(buffer.cmd)
+			/* #2. 闸门：世界还未恢复成 NORMAL，就阻塞在这里，不处理命令 */
+			while(pw.now_flag != NORMAL)
+			{
+				vTaskDelay(pdMS_TO_TICKS(10));	// 阻塞
+			}
+
+			/* #3. 走到这里，说明世界就是“完全就绪的 NORMAL” */
+			
+			switch(buffer.cmd)	// 根据消息（消息存于buffer.cmd），判断是哪个命令，进行对应的处理
 			{
 				case CMD_SNOOZE:
 				/* 来自 响铃页 按了“贪睡”，所以要设置一个贪睡的对应的对 RTC 的闹钟寄存器的配置和对snooze这个结构体的信息配置 */
@@ -2251,10 +2260,8 @@ void Alarm_Manager(void *argument)
 				My_Send_Task_Queue(PAGE_ALARM_RING);
 
 				break;
-
 			}
 		}
-	 
 	}
 }
 
@@ -2281,23 +2288,11 @@ void Send_Queue_Alarm_Manager(AlarmCmd_t cmd_to_send)
 /*ALR闹钟时间到触发的中断的中断回调函数的实现-------------------------------------------------------------------------*/
 /*
    RTC 闹钟响
-   → 📌中断回调发 CMD_FIRED
+   → 📌中断回调发 CMD_FIRED，如果当前处于低功耗，先通过pw总线的请求位去通知低功耗框架先恢复成 NORMAL 态
    → 唤醒 Alarm_Manager
-   → Alarm_Manager 处理，发 PAGE_ALARM_RING
+   → Alarm_Manager 处理（只有在 NORMAL 态才会处理），发 PAGE_ALARM_RING
    → 唤醒 Task_PageManager
    → Task_PageManager 挂起当前页，创建响铃页
-*/
-/*
-RTC 中断来的时候，系统里有三个角色：
-┌─────────────────────────────────────────────────────────────────────────────────────────┐
-│ 角色			│	是谁												│   状态			
-│─────────────────────────────────────────────────────────────────────────────────────────│
-│ 被打断的任务   │	 CPU正在跑的那个任务 								  │ 正在 Running	 │
-│─────────────────────────────────────────────────────────────────────────────────────────│
-│ 中断			│	RTC 闹钟回调										│     正在跑	    │
-│─────────────────────────────────────────────────────────────────────────────────────────│
-│ 被唤醒的任务	 │	 正在等 Queue_Alarm_Manager 的任务（Alarm_Manager）	  │	 原来 Blocked	 │
-└─────────────────────────────────────────────────────────────────────────────────────────┘
 */
 void HAL_RTC_AlarmAEventCallback(RTC_HandleTypeDef *hrtc)
 {
@@ -2309,23 +2304,30 @@ void HAL_RTC_AlarmAEventCallback(RTC_HandleTypeDef *hrtc)
 	// 默认值给 pdFALSE
 	BaseType_t xHigherPriorityTaskWoken = pdFALSE;
 	
+	// #1. 只要 ALR 触发中断，就无条件发送队列去通知闹钟管理任务
 	xQueueSendToBackFromISR(Queue_Alarm_Manager,&msg,&xHigherPriorityTaskWoken);
 	/*这个函数的第三个参数（输出参数 xHigherPriorityTaskWoken）： 
 			1. 如果本次发队列操作唤醒了比 “被打断的当前任务” 优先级更高的任务 → 标记为`pdTRUE`
 			2. 没有唤醒任何任务，或被唤醒的任务优先级不高于被打断任务 → 标记为 `pdFALSE`
 	*/
 
+	// #2. 根据当前状态通知低功耗框架是否要恢复（通过置请求位）：
+	if(pw.now_flag != NORMAL)	// 低功耗状态（熄屏/停机）	
+	{
+		pw.wake_source = WAKE_ALR;	// 置【标记标志位】唤醒类型标志位
+		pw.resume_flag = (pw.now_flag == SCREEN_OFF) ? WAKE_FROM_SCREEN_OFF : WAKE_FROM_STOP; // 置【请求标志位】恢复方式
+	}
+
 	portYIELD_FROM_ISR( xHigherPriorityTaskWoken );
 	/* portYIELD_FROM_ISR() 宏的作用：
 		1. 如果 xHigherPriorityTaskWoken == pdTRUE → 中断退出后，调度器从就绪链表里挑优先级最高的任务来跑。
 		2. 如果 xHigherPriorityTaskWoken == pdFALSE → 中断退出后，回到刚才被打断的任务继续跑，高优先级任务要等到下一次调度机会才跑。
-    注意：
+      注意：
 		xHigherPriorityTaskWoken 只决定“中断退出后立刻切不切”，重点是“立刻切”，它并不决定“这个任务能不能跑”。
 		就算不立即切，等当前那个任务跑完阻塞，就轮到闹钟管理任务了，它也能跑，只是要等到下一次调度机会。
 		xQueueSendToBackFromISR发送队列唤醒了闹钟管理任务，本质是把闹钟管理任务从阻塞态变成就绪态，
 		xHigherPriorityTaskWoken 只决定根据闹钟管理任务（被唤醒的任务）和当前被打断任务的优先级，决定中断退出后是立刻切到闹钟管理任务（也就是立马调动一次调度器），还是继续跑当前被打断任务。
-	*/
-
+	 */
 }
 
 /*-------------------------------------------------------------------------ALR闹钟时间到触发的中断的中断回调函数的实现*/
@@ -2352,12 +2354,12 @@ void Alarm_Set_UI(void *argument)
     {
         KeyNum = Key_GetNum();
 				// 熄屏（后台计步）情况下有按键被按下
-        if(KeyNum != 0 && pw.now_flag == 1)
+        if(KeyNum != 0 && pw.now_flag == SCREEN_OFF)
         {
             key_irq = 1;
         }
         // 亮屏情况下判断按键
-        if(KeyNum != 0 && pw.now_flag == 0)
+        if(KeyNum != 0 && pw.now_flag == NORMAL)
         {
             pw.time_count_ms = 0;
             pw.time_count_s = 0;
@@ -2513,13 +2515,13 @@ void Alarm_Ring(void *argument)
 		KeyNum = Key_GetNum();
 		
 		// 熄屏（后台计步）情况下有按键被按下
-		if(KeyNum !=0 && pw.now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
 		{
 			key_irq = 1;
 		}
 		
 		// 亮屏情况下判断按下哪个键
-		if(KeyNum != 0 && pw.now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == NORMAL)
 		{
 			/* （待写）停止蜂鸣器 */
 			
@@ -2566,7 +2568,7 @@ void Alarm_Ring(void *argument)
 						Alarm_Apply();			// 配置闹钟信息：关闭闹钟
 					}
 				}
-				
+
 				OLED_Clear(); OLED_Update();
 				My_Send_Task_Queue(ring_return_page); // 发送消息给页面管理任务：切回响铃页之前的页面
 			}

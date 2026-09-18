@@ -97,12 +97,12 @@ int SetYear(void)
 	while(1)//检测按键
 	{
 		KeyNum=Key_GetNum();
-		if(KeyNum !=0 && pw.now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == NORMAL)
 		{
 			//亮屏计时手动复零
 				pw.time_count_ms = 0;
@@ -131,12 +131,12 @@ int SetMonth(void)
 		while(1)//检测按键
 		{
 		KeyNum=Key_GetNum();
-		if(KeyNum !=0 && pw.now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == NORMAL)
 		{
 			//亮屏计时手动复零
 				pw.time_count_ms = 0;
@@ -167,12 +167,12 @@ int SetDay(void)//不用判断一个月是31天还是30天什么的，反正界�
 		while(1)//检测按键
 		{
 		KeyNum=Key_GetNum();
-		if(KeyNum !=0 && pw.now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == NORMAL)
 		{
 			//亮屏计时手动复零
 				pw.time_count_ms = 0;
@@ -203,12 +203,12 @@ int SetHour(void)
 while(1)//检测按键
 		{
 		KeyNum=Key_GetNum();
-		if(KeyNum !=0 && pw.now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == NORMAL)
 		{
 			//亮屏计时手动复零
 				pw.time_count_ms = 0;
@@ -239,12 +239,12 @@ int SetMin(void)
 while(1)//检测按键
 		{
 		KeyNum=Key_GetNum();
-		if(KeyNum !=0 && pw.now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == NORMAL)
 		{
 			//亮屏计时手动复零
 				pw.time_count_ms = 0;
@@ -275,12 +275,12 @@ int SetSec(void)
 while(1)//检测按键
 		{
 		KeyNum=Key_GetNum();
-		if(KeyNum !=0 && pw.now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == NORMAL)
 		{
 			//亮屏计时手动复零
 				pw.time_count_ms = 0;
@@ -332,12 +332,12 @@ void SetTime(void *argument)
 		uint8_t SetTimeFlag_Temp=0;//与上一级“设置页面”的那个临时变量作用一样，可以参考之前的注释
 		//一定要记得这个临时变量SetTimeFlag_Temp要先清零
 		KeyNum=Key_GetNum();
-		if(KeyNum !=0 && pw.now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == NORMAL)
 		{
 			//亮屏计时手动复零
 				pw.time_count_ms = 0;

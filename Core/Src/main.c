@@ -129,9 +129,9 @@ uint8_t current_page;	// 当前正在显示的页面的标记
 /*
 当前处于的三种状态：
 pw.now_flag：
-  0 = 亮屏正常     → 显示任务 + 计步任务 都在跑
-  1 = 熄屏只计步   → 显示任务被挂起、OLED 关；但计步任务还在跑
-  2 = STOP 停机    → MCU 休眠，显示+计步全挂起（靠中断唤醒后才恢复）
+  NORMAL = 亮屏正常     → 显示任务 + 计步任务 都在跑
+  NORMAL = 熄屏只计步   → 显示任务被挂起、OLED 关；但计步任务还在跑
+  STOP = STOP 停机    → MCU 休眠，显示+计步全挂起（靠中断唤醒后才恢复）
 */
 
 /*
@@ -140,13 +140,7 @@ pw.now_flag：
 停机	  →(抬腕中断)→   正常状态								   pw.resume_flag == 2
 */
 
-typedef enum{
-	WAKE_NONE = 0,  // 无唤醒
-	WAKE_MOTION,	   // 运动（抬腕）唤醒	
-	WAKE_KEY,	   // 按键唤醒	
-}WakeSource_t; // 唤醒类型标志位枚举
 
-uint8_t wake_source = WAKE_NONE;	// 唤醒类型标志位
 
 
 
@@ -243,11 +237,11 @@ void vHeartbeatTask(void *argument)
 		if(pw.time_count_ms >= 1000)
 		{
 			pw.time_count_ms=0;
-			if(pw.now_flag == 0)  // 只有在正常状态时，才会进行这一秒的计数
+			if(pw.now_flag == NORMAL)  // 只有在正常状态时，才会进行这一秒的计数
 			{
 				pw.time_count_s++;
 			}
-			if(pw.now_flag == 1) /* 处于“熄屏只跑计步”态时，每秒判断这一秒有无新步数；无则 no_step_count + 1 */
+			if(pw.now_flag == SCREEN_OFF) /* 处于“熄屏只跑计步”态时，每秒判断这一秒有无新步数；无则 no_step_count + 1 */
 			{
 				//  只有在熄屏态时，才会进行这里的每秒判断这一秒有无新步数；无则 no_step_count+1，直到连续无新步数的秒数达到 MCUOnTime 进入 STOP
 				//  所以通过 no_step_count 达到 MCUOnTime 来进入 STOP 的前提是已经进入熄屏
@@ -277,12 +271,12 @@ void vHeartbeatTask(void *argument)
 			pw.no_step_count = 0;  //  no_step_count「 连续无新步数的秒数 」直接归零，防止积累
 		}
 		
-		if(pw.now_flag == 0 && pw.time_count_s >= pw.ScreenOnTime) 
+		if(pw.now_flag == NORMAL && pw.time_count_s >= pw.ScreenOnTime) 
 		/* 正常状态下，「“无操作+无新步数”下亮屏持续了多少秒」的秒计数 超过 ScreenOnTime ，进入熄屏 */
 		{
 			pw.key_open_flag = 0;			// 关闭心跳任务里的「是否轮询扫描 3 个主按键」的总开关
 			pw.into_screen_off_flag = 1;	// 置熄屏请求标志位
-			pw.now_flag = 1;			    // 置状态位
+			pw.now_flag = SCREEN_OFF;			    // 置状态位
 		}
 		
 		if(pw.no_step_count >= pw.MCUOnTime)  // 连续约 MCUOnTime 秒无新步数 → 进入 STOP
@@ -290,7 +284,7 @@ void vHeartbeatTask(void *argument)
 			pw.key_open_flag = 0;
 			pw.no_step_count = 0;//先归零
 			pw.into_stop_flag = 1;//要进入停机了
-			pw.now_flag = 2;//置状态位
+			pw.now_flag = STOP;//置状态位
 		}
 		
 	
@@ -364,6 +358,11 @@ uint32_t GetTick(void)
 //函数：主任务函数
 void My_Main(void *argument)
 {
+	/* 初始化pw */
+	pw.wake_source = WAKE_NONE;
+	pw.resume_flag = WAKE_FROM_NONE;
+	pw.now_flag = NORMAL;
+
 	/* 创建“系统心跳”任务：负责亮屏计时、熄屏/STOP 判定、按键扫描 */
 	 xTaskCreate(vHeartbeatTask, "HeartbeatTask", 128, NULL, osPriorityNormal, NULL);
 	
@@ -375,7 +374,6 @@ void My_Main(void *argument)
 
 	// 创建低功耗消费任务（优先级24）
 	xTaskCreate(Task_LowPower, "LowPower", 128, NULL, (osPriority_t) osPriorityNormal - 1, NULL);
-
 
 	// 创建闹钟管理任务
  	xTaskCreate(Alarm_Manager, "Alarm_Manager", 128, NULL, (osPriority_t) osPriorityNormal - 1, NULL);
@@ -501,8 +499,10 @@ uint8_t test = 	0;
       pw.time_count_ms   = 0;
 
       if (resume_step_task)	// 根据传入的参数决定是否要恢复 计步任务
-          vTaskResume(TaskHandle_Step_Counting);
-
+      {
+		vTaskResume(TaskHandle_Step_Counting);
+	  }
+	  
       /* 恢复当前页面显示任务 */
       switch (current_page)
       {
@@ -541,23 +541,24 @@ while(1)
                        → 按 (resume_flag × wake_source) 分类：
 					   逻辑：
   							resume_flag分大类：
-									① 是从“停机”被唤醒
-									② 是从“熄屏”被唤醒
+									① 是从“熄屏”被唤醒	（resume_flag == WAKE_FROM_SCREEN_OFF）
+									② 是从“停机”被唤醒	（resume_flag == WAKE_FROM_STOP）
   							wake_sourece分小类：
-  									① 按键唤醒
-									② 运动唤醒
-									③ 闹钟唤醒
+  									① 按键唤醒	（wake_source == WAKE_KEY）
+									② 运动唤醒	（wake_source == WAKE_MOTION）
+									③ 闹钟唤醒	（wake_source == WAKE_ALR）
+
 							也就是说：resume_flag说的是被唤醒的环境，wake_source说的是被唤醒的类型
 							
 							resume_flag是唤醒请求，本消费者任务轮询检查请求，检查到有唤醒的，就计入唤醒处理，内部再根据分类进入不同的分块
 							
-							根据(resume_flag × wake_source)分类得到：
-							「 从熄屏 」 × 「 按键 」
-							「 从熄屏 」 × 「 抬腕 」(真 → 正常, 假 → 自产自消回熄屏)
-							「 从熄屏 」 × 「 闹钟 」
-                            「 从STOP 」 × 「 按键 」
-							「 从STOP 」 × 「 抬腕 」(真 → 正常, 假 → 恢复计步+自产自消回熄屏)
-							「 从STOP 」 × 「 闹钟 」
+							根据(resume_flag  ×  wake_source)分类得到：
+							     「 从熄屏 」 ×  「 按键 」
+							     「 从熄屏 」 ×  「 抬腕 」(真 → 恢复正常, 假 → 自产自消回熄屏)
+							     「 从熄屏 」 ×  「 闹钟 」
+                                 「 从STOP 」 ×  「 按键 」
+							     「 从STOP 」 ×  「 抬腕 」(真 → 恢复正常, 假 → 恢复计步+自产自消回熄屏)
+							     「 从STOP 」 ×  「 闹钟 」
 
     vTaskDelay(10ms);
 }
@@ -626,12 +627,12 @@ while(1)
 
 		if(pw.resume_flag) // 请求恢复：要从 低功耗状态 恢复到 正常状态
 		{
-			pw.into_screen_off_flag = 0;	// 清除 熄屏请求标志位
-
 			// #情况1. 是从 「 熄屏，只有计步任务在运行 」 中被触发的恢复
-			if(pw.resume_flag == 1)
+			if(pw.resume_flag == WAKE_FROM_SCREEN_OFF)
 			{
-				if(wake_source == WAKE_KEY)	// 如果是按键中断触发的恢复
+				pw.into_screen_off_flag = 0;	// 清除 熄屏请求标志位
+
+				if(wake_source == WAKE_KEY)	// 如果是熄屏中被按键触发的恢复
 				{
 					pw.resume_flag = 0;		// 清除恢复标志位，避免重复触发
 					wake_source = WAKE_NONE;	// 清除中断类型标志位，避免重复触发
@@ -642,12 +643,12 @@ while(1)
 					NVIC_DisableIRQ(EXTI4_IRQn);     // PA4
 					NVIC_DisableIRQ(EXTI9_5_IRQn);   // PA6
 
-					pw.now_flag = 0; // 置状态位为 正常状态
+					pw.now_flag = NORMAL; // 置状态位为 正常状态
 					restore_to_normal(0);	// 恢复到正常状态，0 = 唤醒前计步任务没被挂起（从「熄屏只跑计步」醒），不用恢复
 					continue;	// 这个 continue 是为了跳过下面的恢复逻辑，直接回到 while(1) 的开头，继续轮询
 				}
 
-				else if(wake_source == WAKE_MOTION)	// 如果是抬腕中断触发的恢复
+				else if(wake_source == WAKE_MOTION)	// 如果是熄屏中被抬腕触发的恢复
 				{
 					wake_source = WAKE_NONE;	// 清除中断类型标志位，避免重复触发
 						
@@ -655,7 +656,7 @@ while(1)
 					{
 						pw.resume_flag = 0; // 因为未检测到抬腕，恢复标志位重新置 0，不会再进入这个大if语块，相当于消除这个中断触发标志位
 						pw.into_screen_off_flag = 1; // 因为要重进熄屏状态，所以把 请求「 熄屏，只有计步任务在运行 」的标志位重新置回 1
-						pw.now_flag = 1;  	// 置状态位为 熄屏只跑计步
+						pw.now_flag = SCREEN_OFF;  	// 置状态位为 熄屏只跑计步
 						continue;	// 这个 continue 是为了跳过下面的恢复逻辑，直接回到 while(1) 的开头，继续轮询
 						/* 上面两个标志位满足条件，直接返回while循环然后再跳到进入「 熄屏，只有计步任务在运行 」的处理函数块 */
 					}
@@ -663,17 +664,23 @@ while(1)
 					/* 没进入上面的 if，说明是真正的抬腕了，而且这里是从 「 熄屏，只有计步任务在运行 」 中被触发的恢复 */
 				
 					/* 从「 熄屏，只有计步任务在运行 」恢复到 正常状态 的处理 */
-					pw.now_flag = 0; // 置状态位
+					pw.now_flag = NORMAL; // 置状态位
 					pw.resume_flag = 0;	// 重新置恢复标志位为 0，避免重复触发
 					
 					restore_to_normal(0);	// 恢复到正常状态，0 = 唤醒前计步任务没被挂起（从「熄屏只跑计步」醒），不用恢复
 				}
+
+				else if(wake_source == WAKE_ALR)	// 如果是熄屏中被闹钟触发的恢复
+				{
+					
+					
+				}
 			}
 			
 			// #情况2. 从 STOP（停机）中被唤醒
-			else if(pw.resume_flag == 2)
+			else if(pw.resume_flag == WAKE_FROM_STOP)
 			{
-				if(wake_source == WAKE_KEY)	// 如果是按键中断触发的恢复
+				if(wake_source == WAKE_KEY)	// 如果是停机中被按键触发的恢复
 				{
 					pw.resume_flag = 0;		// 清除恢复标志位，避免重复触发
 					wake_source = WAKE_NONE;	// 清除中断类型标志位，避免重复触发
@@ -684,12 +691,12 @@ while(1)
 					NVIC_DisableIRQ(EXTI4_IRQn);     // PA4
 					NVIC_DisableIRQ(EXTI9_5_IRQn);   // PA6
 
-					pw.now_flag = 0; // 置状态位为 正常状态
+					pw.now_flag = NORMAL; // 置状态位为 正常状态
 					restore_to_normal(1);	// 恢复到正常状态， 1 = 唤醒前计步任务被 Prepare_To_Sleep 挂起了（从 STOP 醒），需要恢复
 					continue;	// 这个 continue 是为了跳过下面的恢复逻辑，直接回到 while(1) 的开头，继续轮询
 				}
 
-				else if(wake_source == WAKE_MOTION)	// 如果是抬腕中断触发的恢复
+				else if(wake_source == WAKE_MOTION)	// 如果是停机中被抬腕触发的恢复
 				{
 					wake_source = WAKE_NONE;	// 清除中断类型标志位，避免重复触发
 
@@ -699,7 +706,7 @@ while(1)
 
 						pw.resume_flag = 0;	// 因为未检测到抬腕，恢复标志位重新置 0，亦即标记没有恢复，从而不会再进入那个处理运动触发中断的函数块，相当于消除这个请求标志位
 						pw.into_screen_off_flag = 1;  // 手动置这个 请求进入 “熄屏只跑计步”态 的请求标志位，下次轮询检测到，就进入「熄屏只跑计步」的处理					
-						pw.now_flag = 1;  	// 置状态位为 熄屏只跑计步
+						pw.now_flag = SCREEN_OFF;  	// 置状态位为 熄屏只跑计步
 						
 						vTaskResume(TaskHandle_Step_Counting);	// 重新恢复计步任务
 						// （因为从 STOP 醒，计步任务被挂起了，而我们的思路是，误触就要去进入熄屏，而不是重返 STOP）
@@ -709,9 +716,14 @@ while(1)
 					}
 					/* 没进入上面的 if，说明是真正的抬腕了，而且这里是从 STOP（停机）中被唤醒 */				
 					/* 从 STOP（停机）恢复到 正常状态 的处理 */
-					pw.now_flag = 0; // 置状态位 为 正常状态
+					pw.now_flag = NORMAL; // 置状态位 为 正常状态
 					pw.resume_flag = 0;	// 重新置恢复标志位（请求标志位）为 0，避免重复触发
 					restore_to_normal(1);	// 恢复到正常状态， 1 = 唤醒前计步任务被 Prepare_To_Sleep 挂起了（从 STOP 醒），需要恢复
+				}
+
+				else if(wake_source == WAKE_ALR)	// 如果是停机中被闹钟触发的恢复
+				{
+
 				}
 			}
 		}
@@ -855,11 +867,11 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 	{
 		wake_source = WAKE_MOTION;	// 标记中断类型标志位 为 运动中断
 
-		if(pw.now_flag == 1) // 是从  “熄屏，只有计步任务在运行”  中触发的 运动中断
+		if(pw.now_flag == SCREEN_OFF) // 是从  “熄屏，只有计步任务在运行”  中触发的 运动中断
 		{
 			pw.resume_flag = 1;	// 置 恢复请求标志位 为 1
 		}
-		else if(pw.now_flag == 2) // 是从  “停机”  中触发的 运动中断
+		else if(pw.now_flag == STOP) // 是从  “停机”  中触发的 运动中断
 		{
 			pw.resume_flag = 2;	// 置 恢复请求标志位 为 2
 		}
@@ -869,11 +881,11 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 	{
 		wake_source = WAKE_KEY;	// 标记中断类型标志位 为 按键中断
 		
-		if(pw.now_flag == 1) // 是从  “熄屏，只有计步任务在运行”  中触发的 按键中断
+		if(pw.now_flag == SCREEN_OFF) // 是从  “熄屏，只有计步任务在运行”  中触发的 按键中断
 		{
 			pw.resume_flag = 1;	// 置 恢复请求标志位 为 1
 		}
-		else if(pw.now_flag == 2) // 是从  “停机”  中触发的 按键中断
+		else if(pw.now_flag == STOP) // 是从  “停机”  中触发的 按键中断
 		{
 			pw.resume_flag = 2;	// 置 恢复请求标志位 为 2
 		}

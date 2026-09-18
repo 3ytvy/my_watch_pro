@@ -124,12 +124,12 @@ struct Object_Position dino;
 void Show_Dino(void)
 {	
 	KeyNum=Key_GetNum();//获取键值
-		if(KeyNum !=0 && pw.now_flag == 1)
+		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
 		{
 			key_irq = 1;
 		}
 		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == 0)
+		if(KeyNum != 0 && pw.now_flag == NORMAL)
 	{
 	//亮屏计时手动复零
 	pw.time_count_ms = 0;

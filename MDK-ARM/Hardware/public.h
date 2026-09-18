@@ -15,23 +15,44 @@
      1 = 熄屏（只有计步任务在跑）
      2 = 进入 STOP 停机
 */
-typedef struct {
-    uint32_t Tick;                 // 【数据变量】自定义系统毫秒时钟（每次唤醒后归零）
-    uint32_t time_count_s;         // 【数据变量】 亮屏下持续“无操作+无新步数”的秒数
-    uint32_t time_count_ms;        // 【数据变量】 配合 time_count_s 计数，记录亮屏下持续“无操作+无新步数”的毫秒部分的数值
-    uint8_t  now_flag;             // 【状态标志位】状态机：0=亮屏 1=熄屏只跑计步 2=进STOP
-    uint8_t  into_screen_off_flag; // 【请求标志位】亮屏无操作一定时间，要进入“熄屏只跑计步”态的请求标志
-    uint8_t  resume_flag;          // 【请求标志位】恢复方式：1=抬腕恢复 2=STOP唤醒恢复
-    uint8_t  into_stop_flag;       // 【请求标志位】请求进入STOP
-    uint8_t  ScreenOnTime;         // 【自定义数据】自定义允许无操作持续亮屏时间
-    uint8_t  MCUOnTime;            // 【自定义数据】自定义允许无步数持续运行时间
-    uint8_t  key_open_flag;        // 【开关标志位】心跳任务里「是否轮询扫描 3 个主按键」的总开关。  - 1（亮屏/唤醒后）→ 每 1ms 调 Key_Tick() 正常扫键；  - 0（熄屏/STOP 后）→ 停掉轮询，改由按键外部中断（EXTI4/PA4）把系统唤醒。
-    uint8_t  ScreenOff_Permit;     // 【开关标志位】1=禁止自动熄屏 0=允许
-    uint8_t  if_count;             //  本秒是否有新步数（计步任务置1，每秒清零）
-    uint8_t  no_step_count;        // 【数据变量】连续无新步数的秒数
+typedef enum{
+  NORMAL        = 0,   // 正常状态
+  SCREEN_OFF,         // 熄屏态
+  STOP,               // STOP态
+}now_t; // 当前状态（now_flag）枚举
 
-    uint8_t  if_open;              // 是否亮屏
-    uint8_t  loop_test_flag;       // 计步采样周期计数
+typedef enum{
+  WAKE_FROM_NONE        = 0,   // 无恢复
+  WAKE_FROM_SCREEN_OFF,         // 从“熄屏只跑计步”恢复
+  WAKE_FROM_STOP,               // 从 STOP 停机恢复
+}wake_from; // 唤醒来源枚举
+
+typedef enum{
+	WAKE_NONE = 0,  // 无唤醒
+	WAKE_MOTION,	// 运动（抬腕）唤醒	
+	WAKE_KEY,	    // 按键唤醒	
+	WAKE_ALR,	    // 闹钟唤醒
+}WakeSource_t; // 唤醒类型标志位枚举
+
+
+typedef struct {
+    uint32_t   Tick;                 // 【数据变量】自定义系统毫秒时钟（每次唤醒后归零）
+    uint32_t   time_count_s;         // 【数据变量】 亮屏下持续“无操作+无新步数”的秒数
+    uint32_t   time_count_ms;        // 【数据变量】 配合 time_count_s 计数，记录亮屏下持续“无操作+无新步数”的毫秒部分的数值
+    now_t      now_flag;             // 【状态标志位】状态机：NORMAL - 正常状态 , SCREEN_OFF - 熄屏态 , STOP - STOP态
+    uint8_t    into_screen_off_flag; // 【请求标志位】亮屏无操作一定时间，要进入“熄屏只跑计步”态的请求标志
+    wake_from  resume_flag;          // 【请求标志位】恢复方式：1=从熄屏中唤醒恢复 2=从STOP中被唤醒恢复
+    uint8_t    wake_source;          // 【标记标志位】唤醒类型标志位：配合resume_flag组成【resume X wake_source】给低功耗消费者判断现在是什么唤醒，然后进入对应处理
+    uint8_t    into_stop_flag;       // 【请求标志位】请求进入STOP
+    uint8_t    ScreenOnTime;         // 【自定义数据】自定义允许无操作持续亮屏时间
+    uint8_t    MCUOnTime;            // 【自定义数据】自定义允许无步数持续运行时间
+    uint8_t    key_open_flag;        // 【开关标志位】心跳任务里「是否轮询扫描 3 个主按键」的总开关。  - 1（亮屏/唤醒后）→ 每 1ms 调 Key_Tick() 正常扫键；  - 0（熄屏/STOP 后）→ 停掉轮询，改由按键外部中断（EXTI4/PA4）把系统唤醒。
+    uint8_t    ScreenOff_Permit;     // 【开关标志位】1=禁止自动熄屏 0=允许
+    uint8_t    if_count;             //  本秒是否有新步数（计步任务置1，每秒清零）
+    uint8_t    no_step_count;        // 【数据变量】连续无新步数的秒数
+  
+    uint8_t    if_open;              // 是否亮屏
+    uint8_t    loop_test_flag;       // 计步采样周期计数
 } PowerState_t;
 
 extern PowerState_t pw;   // 定义在 main.c
