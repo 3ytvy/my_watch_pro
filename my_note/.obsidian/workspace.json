@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "【FreeRTOS任务】任务句柄与野指针.md",
-                "mode": "source",
+                "file": "学习笔记-栈.md",
+                "mode": "preview",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "【FreeRTOS任务】任务句柄与野指针"
+              "title": "学习笔记-栈"
             }
           }
         ]
@@ -161,7 +161,7 @@
             "state": {
               "type": "outline",
               "state": {
-                "file": "【FreeRTOS任务】任务句柄与野指针.md",
+                "file": "学习笔记-栈.md",
                 "followCursor": false,
                 "showSearch": false,
                 "searchQuery": ""
@@ -190,7 +190,12 @@
   },
   "active": "c3844edb6d054456",
   "lastOpenFiles": [
+    "【设计20260918_01】页面管理模块-覆盖型与插入型通用机制.md",
     "【设计20260917_01】闹钟模块和低功耗模块解耦思想.md",
+    "【FreeRTOS任务】任务句柄与野指针.md",
+    "学习笔记-栈.md",
+    "学习笔记-栈.md.tmp.15184.12f67cb18eee",
+    "【设计20260918_01】页面管理模块-覆盖型与插入型通用机制.md.tmp.15184.dfaa616aa62a",
     "【内存】MCU存储器与内存布局从零学习.md",
     "【通用】序列化与反序列化_通用知识笔记.md",
     "【随笔集】硬件串口vs软串口_本质区别笔记.md",
@@ -198,7 +203,6 @@
     "学习笔记-低功耗系统设计思路.md",
     "RTC与BKP从零学习_含闹钟.md",
     "RTC闹钟与低功耗-架构构思笔记.md",
-    "【FreeRTOS任务】任务句柄与野指针.md",
     "蓝牙连接状态机_AT指令基础.md",
     "【内存】STM32 内存架构深度解析：从物理硬件到 CPU 地址空间.md",
     "DMA从头讲解_配合串口使用.md",

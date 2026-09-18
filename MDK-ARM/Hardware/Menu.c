@@ -1639,7 +1639,7 @@ void Music_Play(void *argument)
 	uint16_t len = sizeof(HappyBirthday_Music) / sizeof(HappyBirthday_Music[0]);
 	
 	uint16_t i = 0;
-  music_total_time = 0;
+  	music_total_time = 0;
 
   // 遍历整首歌，把所有时长加起来 = 总时间
   for(i=0; i<len; i+=2)
@@ -1661,8 +1661,8 @@ void Music_Play(void *argument)
 			music_start_tick = xTaskGetTickCount(); // 重头开始计时
 		}
 		
-		note = HappyBirthday_Music[index++];//调值从数组中取值
-		delay_ms = HappyBirthday_Music[index++];//音调持续时间从数组中取值
+		note = HappyBirthday_Music[index++];	// 调值从数组中取值
+		delay_ms = HappyBirthday_Music[index++];	// 音调持续时间从数组中取值
 		
 
 ////////		note_test = note;
@@ -1677,13 +1677,41 @@ void Music_Play(void *argument)
 /*-------------------------------------------------------------------------------任务函数：播放音乐*/
 
 
-/*【让位函数】：音乐页面任务-------------------------------------------------------------------------------*/
-void Music_OnPreempt(void)          // 音乐页让位
+/*【让位函数】：音乐页面任务让位的钩子函数-------------------------------------------------------------------------------*/
+void Music_OnPreempt(void)
 {
+    // 情况① 正在播放 → 当成【用户按了"暂停播放"】来处理
+    if(music_state == 1)
+    {
+        vTaskSuspend(Music_Play_Handle);          // 挂起播放任务（注意：页面总管管的是音乐页面，而管不到它，所以这个要放到让位钩子函数里来）
+        music_pause_tick = xTaskGetTickCount();   // 记下暂停时刻
+        music_state = 2;                          // 切到"暂停"态
+    }
 
+    // 情况② 未播放（music_state == 0）：本来就没响，什么都不用做
+    // 情况③ 本来就已经暂停（music_state == 2）：静音和 music_pause_tick 都已就位，什么都不用做
 
+    Buzzer_SetFreq(0);   // 无论如何都显式静音：TIM4是硬件定时器，不会因为任务被挂起而停
 }
-/*-------------------------------------------------------------------------------【让位函数】：音乐页面任务*/
+/*-------------------------------------------------------------------------------【让位函数】：音乐页面任务让位的钩子函数*/
+
+/*【归位函数】：音乐页面任务归位的钩子函数-------------------------------------------------------------------------------*/
+// （按需解除注释）
+//
+//	void Music_OnResume(void)
+//	{
+//	    /* 故意留空 —— 这里是个【产品决策】：
+//	       音乐不自动继续，而是停在"暂停"态等用户决定。
+//	
+//	       为什么这样最好：
+//	       1. 用户可能被闹钟吵醒后想干别的，自动续播反而不合时宜
+//	       2. UI 上会显示"继续播放"，用户按一下就接着播，主动权在用户
+//	       3. music_pause_tick 一直没动 → 被闹钟占用的时长会在用户按"继续播放"时
+//	          自动补进 music_paused_time → 进度条完全正确，不需要任何补偿代码
+//	    */
+//	}
+//	
+/*-------------------------------------------------------------------------------【归位函数】：音乐页面任务归位的钩子函数*/
 
 
 /*音乐进度条-------------------------------------------------------------------------------*/
@@ -1759,7 +1787,7 @@ void Show_Music_UI(void)
 	else if(music_state==1)
 	{
 		OLED_ShowImage(0,56,128,8,Process_Frame);//显示进度框
-		Music_ProgressBar();//显示进度条
+		Music_ProgressBar();	//显示进度条
 		
 		OLED_ShowChinese(0,16,"暂停播放"); 
 		OLED_ShowChinese(0,32,"结束播放"); 
@@ -1767,7 +1795,7 @@ void Show_Music_UI(void)
 	else if(music_state==2)
 	{
 		OLED_ShowImage(0,56,128,8,Process_Frame);//显示进度框
-		Music_ProgressBar();//显示进度条
+		Music_ProgressBar();	//显示进度条
 		
 		OLED_ShowChinese(0,16,"继续播放"); 
 		OLED_ShowChinese(0,32,"结束播放"); 
@@ -1796,9 +1824,10 @@ void musicpage(void *argument)
 		//判断按下哪个键（在亮屏情况下）
 		if(KeyNum != 0 && pw.now_flag == NORMAL)
 		{
-			//亮屏计时手动复零
-				pw.time_count_ms = 0;
-				pw.time_count_s = 0;
+		//亮屏计时手动复零
+			pw.time_count_ms = 0;
+			pw.time_count_s = 0;
+		
 		if(KeyNum==1)//上一项
 		{
 			music_Flag--;

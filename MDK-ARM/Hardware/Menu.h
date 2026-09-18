@@ -52,7 +52,7 @@ extern struct ball_coord pos;	// 小球坐标的结构体 声明
 
 void Alarm_Manager(void *argument);
 
-void Music_OnPreempt(void);  // 音乐页让位
+void Music_OnPreempt(void);  // 音乐页让位的钩子函数
 
 
 #endif
