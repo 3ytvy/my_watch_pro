@@ -40,7 +40,10 @@
 
 
 extern void Enter_StopMode(void);/*引自main.c*/
-extern void	My_Send_Task_Queue(uint8_t val);/*引自main.c*/
+
+/* 切页入口函数引入 */
+extern void My_Send_Task_Queue(PAGE_NUM target_page);
+extern void My_Send_Pop(void);	// 引入退出本插入页的给页面管理队列发信息的函数
 
 
 extern uint8_t first_open_flag;/*引自main.c*/
@@ -1674,6 +1677,13 @@ void Music_Play(void *argument)
 /*-------------------------------------------------------------------------------任务函数：播放音乐*/
 
 
+/*【让位函数】：音乐页面任务-------------------------------------------------------------------------------*/
+void Music_OnPreempt(void)          // 音乐页让位
+{
+
+
+}
+/*-------------------------------------------------------------------------------【让位函数】：音乐页面任务*/
 
 
 /*音乐进度条-------------------------------------------------------------------------------*/
@@ -2501,7 +2511,6 @@ void Alarm_Ring(void *argument)
 	extern void Snooze_Save(void);
 	extern void Alarm_Save(void);
 
-	extern PAGE_NUM ring_return_page;
 	
 	pw.ScreenOff_Permit = 1;	// 禁止屏幕熄灭
 
@@ -2532,7 +2541,7 @@ void Alarm_Ring(void *argument)
 			if(KeyNum == 1 || KeyNum == 2) // 上一项 或 下一项 ：请求贪睡
 			{
 				Send_Queue_Alarm_Manager(CMD_SNOOZE); // 发送贪睡命令给闹钟管理任务：设置一个贪睡闹钟
-				My_Send_Task_Queue(ring_return_page); // 发送消息给页面管理任务：切回响铃页之前的页面
+				My_Send_Pop(); 	// 发送消息给页面管理任务：弹栈切回响铃页之前的页面
 			}
 			
 			else if(KeyNum == 3) // 确认 → 关闭闹钟
@@ -2570,7 +2579,7 @@ void Alarm_Ring(void *argument)
 				}
 
 				OLED_Clear(); OLED_Update();
-				My_Send_Task_Queue(ring_return_page); // 发送消息给页面管理任务：切回响铃页之前的页面
+				My_Send_Pop();		// 发送消息给页面管理任务：弹栈切回响铃页之前的页面
 			}
 		}
 		vTaskDelay(pdMS_TO_TICKS(50));		

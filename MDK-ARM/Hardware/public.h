@@ -3,6 +3,7 @@
 
 #include <stdint.h> 
 #include "queue.h"
+#include "cmsis_os2.h"
 
 
 
@@ -60,6 +61,7 @@ extern PowerState_t pw;   // 定义在 main.c
 
 
 typedef enum{
+  PAGE_NONE   = 0,     // 不是任何页面：用于初始化 / 表示"当前无页面"
 	PAGE_HOME   = 1,     // 首页
 	PAGE_MENU,           // 菜单
 	PAGE_SETTING,        // 设置
@@ -71,7 +73,41 @@ typedef enum{
 	PAGE_BLUEREMOTE,     // 蓝牙遥控
 	PAGE_ALARM_RING,		 // 闹钟响铃页
 	PAGE_ALARM_SET,			 // 闹钟配置页
-}PAGE_NUM
+
+  PAGE_COUNT,          /* ← 纯计数哨兵，不是页面（所以要放到最后！） */
+}PAGE_NUM;
+
+
+
+
+
+// 页面切换命令字
+typedef enum {
+    PAGE_CMD_SWITCH = 0,   // 切页（替换型）
+    PAGE_CMD_PUSH,         // 压栈（插入型，盖在当前页上）
+    PAGE_CMD_POP,          // 弹栈（回到被压住的页面）
+} PageCmd_t;
+
+// 用于给页面管理队列接收的队列信息的 「 信息结构体 」类型
+typedef struct {
+    PageCmd_t cmd;
+    uint8_t  target_page; 
+} PageMsg_t;
+
+// 页面类型枚举
+typedef enum{
+    PAGE_OVERWRITE = 0,      // 覆盖型页面：删除原有，直接建新页面
+    PAGE_INSERT_THEN_RESTORE // 插入型页面：中途插入页面，后续还原原有页面
+} PageMode; 
+
+// 页面任务描述结构体
+typedef struct {
+    TaskFunction_t   fn;           // 页面任务函数
+    const char       *name;        // 任务名
+    uint16_t         stack;        // 栈大小（字）
+    osPriority_t     priority;     // 任务优先级   
+    PageMode         page_mode;    // 页面类型（覆盖/插入）
+} PageDesc_t;
 
 
 

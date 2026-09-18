@@ -103,20 +103,33 @@ uint8_t test_MPU6050_Gesture_IsWristRaise = 0;
 TaskHandle_t TaskHandle_Step_Counting;
 
 // 各页面任务 任务句柄
-TaskHandle_t TaskHandle_FirstPage_Clock; /*首页光标操作任务函数句柄*/
-TaskHandle_t TaskHandle_Menu;
-TaskHandle_t TaskHandle_Setting;
-TaskHandle_t TaskHandle_SetTime;
-TaskHandle_t TaskHandle_Stopwatch;
-TaskHandle_t TaskHandle_Dino;
-TaskHandle_t TaskHandle_Flash;
-TaskHandle_t TaskHandle_Music;
-TaskHandle_t TaskHandle_BlueRemote;
-TaskHandle_t TaskHandle_My_LED_test;
-TaskHandle_t TaskHandle_Alarm_Set_UI;
-TaskHandle_t TaskHandle_Alarm_Ring;
-PAGE_NUM ring_return_page = PAGE_HOME; // 在进入响铃页之前的任务的标记变量
-TaskHandle_t ring_suspended_handle = NULL;	// 在进入响铃页之前的任务的任务句柄
+/* 注意：这是按 PAGE_COUNT 这个数量定制出来的 「 任务句柄数组 」 */
+TaskHandle_t page_task[PAGE_COUNT];
+/* 补充说明：后面要用到哪个任务的句柄，比如菜单页面任务的任务句柄，就是 page_task[PAGE_MENU]
+			如果理解起来有点遗忘吃力，请配合public.h里的 PAGE_NUM 这个枚举，以及这个枚举中的 PAGE_COUNT 这个纯计数哨兵 */
+
+
+// 页面栈的配置（页面总管模块）
+#define PAGE_STACK_DEPTH 1    				   // 页面栈大小：如果填 1 = 不允许嵌套；想放开的话改大即可 
+static uint8_t page_stack[PAGE_STACK_DEPTH];   // 页面栈本体：本体就是一个数组 只存页面页码（相关定义请看public.h的PAGE_NUM枚举），不存页面任务句柄 
+static uint8_t page_stack_top = 0;			   // 页面栈栈顶索引：本质就是一个存数据（指向的页码）的变量
+
+// 各页面信息登记表
+static const PageDesc_t page_desc[PAGE_COUNT] = {
+//   索引（枚举）			任务函数			任务名		    栈大小				任务优先级 				 页面类型（覆盖/插入）
+    [PAGE_HOME]       = { FirstPage_Clock, "FirstPage_Clock", 128*2,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
+    [PAGE_MENU]       = { Menu,            "Task_Menu",       128*2,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
+    [PAGE_SETTING]    = { SettingPage,     "Task_SettingPage",128*2,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
+    [PAGE_SETTIME]    = { SetTime,         "Task_SetTime",    128*3,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
+    [PAGE_STOPWATCH]  = { stopwatch,       "Task_stopwatch",  128*3,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
+    [PAGE_DINO]       = { dinopage,        "Task_dinopage",   128*4,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
+    [PAGE_FLASH]      = { flashpage,       "Task_flashpage",  128*2,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
+    [PAGE_MUSIC]      = { musicpage,       "Task_musicpage",  128*4,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
+    [PAGE_BLUEREMOTE] = { gyro_remote_page,"Task_gyro_remote",128*4,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
+    [PAGE_ALARM_SET]  = { Alarm_Set_UI,    "Task_Alarm_Set",  128*2,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
+    [PAGE_ALARM_RING] = { Alarm_Ring,      "Task_Alarm_Ring", 128*2,  (osPriority_t) osPriorityNormal + 1 ,PAGE_INSERT_THEN_RESTORE },  /* ← 插入型 */
+};
+
 
 QueueHandle_t Queue_PageSwitch;	// 页面总管队列的队列句柄
 QueueHandle_t Queue_Menu_Current_Page;	// 各个页面之间共用的滑动菜单当前指向的页面的标志的队列的队列句柄
@@ -160,7 +173,7 @@ extern uint32_t GetTick(void);
 void My_Main(void *argument);
 void Task_PageManager(void *argument);
 
-extern void My_Send_Task_Queue(uint8_t val);//给外部调用的：可以给页面管理队列写数据的函数
+void My_Send_Task_Queue(PAGE_NUM target_page); //给外部调用的：可以给页面管理队列写数据的函数
 
 void My_LED_test(void *argument);
 
@@ -319,13 +332,34 @@ void vHeartbeatTask(void *argument)
 
 
 
+/* 切页入口：发送信息给页面管理队列 ----------------------------------------------------------------------------------*/
+// 切页入口分成两种：
+//			- 正常的要进入某页：根据页面类型（覆盖 / 插入），既要 命令字（决定是切页 还是 给页面栈压栈） 又要 目标页面
+//			- 退出插入页：只要一个命令字，目标页面是直接从页面栈里弹栈提取出来
 
-void My_Send_Task_Queue(uint8_t val)
-//给外部调用的：可以给页面管理队列写数据的函数
+/* 入口1：正常的要进入某页（命令字：怎么进，目标页面：进哪页） */
+void My_Send_Task_Queue(PAGE_NUM target_page)
+//函数用途：给外部调用的的可以给页面管理队列发送信息（信息有自定义的信息格式，见public.h的PageMsg_t）
+//【传入参数】PAGE_NUM target_page：目标页面（要切换到的页面）
 {
-	uint8_t msg = val;
+	// #1. 填充要发送给页面管理队列的信息（按信息格式PageMsg_t）
+	PageMsg_t msg = {
+		.cmd = (page_desc[target_page].page_mode == PAGE_INSERT_THEN_RESTORE) ? PAGE_CMD_PUSH : PAGE_CMD_SWITCH,		// 通过查表（上面定义的各页面信息登记表）来推导出来要发送的队列信息里这个命令类型（是要覆盖当前页面还是插入后续恢复）
+		.target_page = target_page
+	};
+
+	// #2. 发信息给页面管理队列
 	xQueueSend(Queue_PageSwitch,&msg,0);
 }
+
+/* 入口2：退出插入页（命令字：怎么进，目标页面：从页面栈里弹栈读出，这里给PAGE_NONE） */
+void My_Send_Pop(void)
+{
+    PageMsg_t msg = { .cmd = PAGE_CMD_POP, .target_page = PAGE_NONE };
+    xQueueSend(Queue_PageSwitch, &msg, 0);
+}
+
+/*  ----------------------------------------------------------------------------------切页入口：发送信息给页面管理队列*/
 
 
 
@@ -367,7 +401,7 @@ void My_Main(void *argument)
 	 xTaskCreate(vHeartbeatTask, "HeartbeatTask", 128, NULL, osPriorityNormal, NULL);
 	
 	/*创建页面总管队列*/
-	Queue_PageSwitch = xQueueCreate(10,sizeof(uint8_t));//创建页面总管队列
+	Queue_PageSwitch = xQueueCreate(10,sizeof(PageMsg_t));//创建页面总管队列
 	
 	//  创建页面总管任务（优先级24）	// 到freertos.c把这个函数给默认任务当任务函数
   	xTaskCreate(Task_PageManager, "Manager", 128, NULL, (osPriority_t) osPriorityNormal - 1, NULL);
@@ -381,7 +415,7 @@ void My_Main(void *argument)
 	/*创建计步任务*/
 	xTaskCreate(step_counting_function,"task_step_counting", 128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Step_Counting);
 	
-	current_page = 0; // 随便给个不是PAGE_XX的值，保证第一次进入页面总管任务时能正确切换到首页
+	current_page = PAGE_NONE; // 随便给个不是PAGE_XX的值，保证第一次进入页面总管任务时能正确切换到首页
 	
 	// 发送消息给页面总管队列，切换到首页
 	My_Send_Task_Queue(PAGE_HOME);
@@ -411,19 +445,8 @@ void Prepare_To_STOP(void)
     OLED_Update();
 
 	// 3. 挂起所有用户任务（避免 STOP 期间被唤醒后状态错乱）
-    vTaskSuspend(TaskHandle_Step_Counting);
-    switch(current_page) {
-        case PAGE_HOME:    		vTaskSuspend(TaskHandle_FirstPage_Clock); break;
-        case PAGE_MENU:    		vTaskSuspend(TaskHandle_Menu); break;
-        case PAGE_SETTING: 		vTaskSuspend(TaskHandle_Setting); break;
-        case PAGE_SETTIME: 		vTaskSuspend(TaskHandle_SetTime); break;
-        case PAGE_STOPWATCH:	vTaskSuspend(TaskHandle_Stopwatch); break;
-        case PAGE_DINO:   		vTaskSuspend(TaskHandle_Dino); break;
-        case PAGE_FLASH:   		vTaskSuspend(TaskHandle_Flash); break;
-		case PAGE_MUSIC:   		vTaskSuspend(TaskHandle_Music); break;
-		case PAGE_BLUEREMOTE:   vTaskSuspend(TaskHandle_BlueRemote); break;
-        default: break;
-    }
+    vTaskSuspend(TaskHandle_Step_Counting);	// 挂起计步任务
+    vTaskSuspend(page_task[current_page]);	// 挂起当前运行的页面任务
 
 	// 4. 停止 SysTick（否则 SysTick 中断会唤醒 STOP）
     HAL_SuspendTick();
@@ -504,21 +527,45 @@ uint8_t test = 	0;
 	  }
 	  
       /* 恢复当前页面显示任务 */
-      switch (current_page)
-      {
-          case PAGE_HOME:        vTaskResume(TaskHandle_FirstPage_Clock); break;
-          case PAGE_MENU:        vTaskResume(TaskHandle_Menu); break;
-          case PAGE_SETTING:     vTaskResume(TaskHandle_Setting); break;
-          case PAGE_SETTIME:     vTaskResume(TaskHandle_SetTime); break;
-          case PAGE_STOPWATCH:   vTaskResume(TaskHandle_Stopwatch); break;
-          case PAGE_DINO:        vTaskResume(TaskHandle_Dino); break;
-          case PAGE_FLASH:       vTaskResume(TaskHandle_Flash); break;
-          case PAGE_MUSIC:       vTaskResume(TaskHandle_Music); break;
-          case PAGE_BLUEREMOTE:  vTaskResume(TaskHandle_BlueRemote); break;
-          default: break;
-      }
+      vTaskResume(page_task[current_page]);
 
   }
+
+
+ /* ============================================================
+   * 通用函数：页面让位函数
+   * 用途:
+   *   当前页面运行过程中遇到其他页面突发插入（闹铃、通知等）
+   *   被顶替前调用本让位函数，收起自己独占的硬件资源，避免硬件资源冲突
+   * 参数：
+   * 	【传入】uint8_t page：当前页面
+   * ============================================================ */
+static void Page_OnPreempt(uint8_t page)
+{
+    switch(page)
+    {
+        case PAGE_MUSIC : Music_OnPreempt();break;
+
+	
+		default : break;
+	}
+}
+
+/* ============================================================
+ * 通用函数：页面归位函数
+ * 用途：
+ *   被压住的页面即将恢复运行前调用，先把它需要的状态/资源摆好
+ * 参数：
+ *   【传入】uint8_t page：即将恢复的页面
+ * ============================================================ */
+static void Page_OnResume(uint8_t page)
+{
+    (void)page;     // 暂时没用到，防"未使用参数"警告
+
+    /* 多数页面不用写：任务被 resume 时 vTaskDelay 的延时是【丢失】的（立刻返回），
+       任务马上继续循环，下一轮自己就会重新驱动硬件 —— 比如音乐页每轮都有 Buzzer_SetFreq(note)。
+       只有"恢复时必须主动做点什么"的页面才在这里加 case。 */
+}
 
 
 
@@ -576,19 +623,9 @@ while(1)
 				NVIC_EnableIRQ(EXTI9_5_IRQn);
 
 			// 挂起显示的任务，惟独保留一个计步任务
-			switch(current_page) {
-        		case PAGE_HOME:    		vTaskSuspend(TaskHandle_FirstPage_Clock); break;
-       			case PAGE_MENU:    		vTaskSuspend(TaskHandle_Menu); break;
-       			case PAGE_SETTING: 		vTaskSuspend(TaskHandle_Setting); break;
-        		case PAGE_SETTIME: 		vTaskSuspend(TaskHandle_SetTime); break;
-        		case PAGE_STOPWATCH: 	vTaskSuspend(TaskHandle_Stopwatch); break;
-       			case PAGE_DINO:    		vTaskSuspend(TaskHandle_Dino); break;
-      			case PAGE_FLASH:   		vTaskSuspend(TaskHandle_Flash); break;
-				case PAGE_MUSIC:   		vTaskSuspend(TaskHandle_Music); break;
-				case PAGE_BLUEREMOTE:	vTaskSuspend(TaskHandle_BlueRemote); break;
-      		    default: break;
-				}
-				// 熄屏
+      			vTaskSuspend(page_task[current_page]);
+
+			// 熄屏
 				OLED_Clear();
 				OLED_Update();
 		}
@@ -632,10 +669,10 @@ while(1)
 			{
 				pw.into_screen_off_flag = 0;	// 清除 熄屏请求标志位
 
-				if(wake_source == WAKE_KEY)	// 如果是熄屏中被按键触发的恢复
+				if(pw.wake_source == WAKE_KEY)	// 如果是熄屏中被按键触发的恢复
 				{
 					pw.resume_flag = 0;		// 清除恢复标志位，避免重复触发
-					wake_source = WAKE_NONE;	// 清除中断类型标志位，避免重复触发
+					pw.wake_source = WAKE_NONE;	// 清除中断类型标志位，避免重复触发
 
 					pw.key_open_flag = 1;	// 允许心跳任务里的按键轮询扫描
 
@@ -648,9 +685,9 @@ while(1)
 					continue;	// 这个 continue 是为了跳过下面的恢复逻辑，直接回到 while(1) 的开头，继续轮询
 				}
 
-				else if(wake_source == WAKE_MOTION)	// 如果是熄屏中被抬腕触发的恢复
+				else if(pw.wake_source == WAKE_MOTION)	// 如果是熄屏中被抬腕触发的恢复
 				{
-					wake_source = WAKE_NONE;	// 清除中断类型标志位，避免重复触发
+					pw.wake_source = WAKE_NONE;	// 清除中断类型标志位，避免重复触发
 						
 					if(MPU6050_Gesture_IsWristRaise() == 0) // 检测是否真正是抬腕 -0：未检测到抬腕（只是误入） -1：检测到抬腕
 					{
@@ -670,7 +707,7 @@ while(1)
 					restore_to_normal(0);	// 恢复到正常状态，0 = 唤醒前计步任务没被挂起（从「熄屏只跑计步」醒），不用恢复
 				}
 
-				else if(wake_source == WAKE_ALR)	// 如果是熄屏中被闹钟触发的恢复
+				else if(pw.wake_source == WAKE_ALR)	// 如果是熄屏中被闹钟触发的恢复
 				{
 					
 					
@@ -680,10 +717,10 @@ while(1)
 			// #情况2. 从 STOP（停机）中被唤醒
 			else if(pw.resume_flag == WAKE_FROM_STOP)
 			{
-				if(wake_source == WAKE_KEY)	// 如果是停机中被按键触发的恢复
+				if(pw.wake_source == WAKE_KEY)	// 如果是停机中被按键触发的恢复
 				{
 					pw.resume_flag = 0;		// 清除恢复标志位，避免重复触发
-					wake_source = WAKE_NONE;	// 清除中断类型标志位，避免重复触发
+					pw.wake_source = WAKE_NONE;	// 清除中断类型标志位，避免重复触发
 
 					pw.key_open_flag = 1;	// 允许心跳任务里的按键轮询扫描
 
@@ -696,9 +733,9 @@ while(1)
 					continue;	// 这个 continue 是为了跳过下面的恢复逻辑，直接回到 while(1) 的开头，继续轮询
 				}
 
-				else if(wake_source == WAKE_MOTION)	// 如果是停机中被抬腕触发的恢复
+				else if(pw.wake_source == WAKE_MOTION)	// 如果是停机中被抬腕触发的恢复
 				{
-					wake_source = WAKE_NONE;	// 清除中断类型标志位，避免重复触发
+					pw.wake_source = WAKE_NONE;	// 清除中断类型标志位，避免重复触发
 
 					if(MPU6050_Gesture_IsWristRaise() == 0) // 检测是否真正是抬腕 -0：未检测到抬腕（只是误入） -1：检测到抬腕
 					{
@@ -721,7 +758,7 @@ while(1)
 					restore_to_normal(1);	// 恢复到正常状态， 1 = 唤醒前计步任务被 Prepare_To_Sleep 挂起了（从 STOP 醒），需要恢复
 				}
 
-				else if(wake_source == WAKE_ALR)	// 如果是停机中被闹钟触发的恢复
+				else if(pw.wake_source == WAKE_ALR)	// 如果是停机中被闹钟触发的恢复
 				{
 
 				}
@@ -738,115 +775,121 @@ while(1)
 
 
 // 任务函数：页面总管函数
-uint8_t target_page; // 目标页面：从页面总管队列里读取到的，存放到此变量
 void Task_PageManager(void *argument)
 {
 	HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5,GPIO_PIN_SET);	// 暂时未知
 	
+	// 函数内部局部变量
+	PageMsg_t recived_Msg_from_Queue_PageSwitch;	// 内部变量声明：用于存放页面总管队列接受到的信息的变量
+	uint8_t   tgt_page;          					// 内部变量声明：存放目标页面的变量（省得每行都写一长串）
+
 	while(1)
 	{
 		// ==============================================
-		// 正常页面逻辑（只有不在睡眠时才执行）
+		// 				  正常页面逻辑
 		// ==============================================
 
-		if(xQueueReceive(Queue_PageSwitch,&target_page,pdMS_TO_TICKS(10)) == pdPASS)
+		if(xQueueReceive(Queue_PageSwitch,&recived_Msg_from_Queue_PageSwitch,pdMS_TO_TICKS(10)) == pdPASS)
 			// 阻塞等待页面切换消息：一旦页面管理队列有被写入，就执行，这时的 target_page 就被写入新的值了
 			/* 注意：只有在页面管理队列又被写入时候才会执行以下，所以这是同步事件阻塞！*/
 		{
-			// ==================== 统一切换流程 ====================
+			tgt_page = recived_Msg_from_Queue_PageSwitch.target_page;	// 存放目标页面的变量（省得每行都写一长串）
 
-			// #1. 删除【当前正在显示（current指向的）】的页面
-			//    （如果接下来要切换到的是响铃页，那么当前页面「 挂起 」；如果接下来要切换到的是其他（不是响铃页），那么当前页面要「 删除 」）
-			// #1.1 目标页面是响铃页
-			if(target_page == PAGE_ALARM_RING)	// 如果接下来要切换到的是响铃页，那么当前页面挂起并且快照
+			// ==================== 统一切换流程 ====================
+			/*  两步走
+					  第一步：按队列收到的信息，根据信息（命令(cmd)类型和目标页面类型），执行对应的处理
+					  第二步：更新 current_page 
+			*/
+
+			// #第一步：按队列收到的信息，根据信息（命令(cmd)类型和目标页面类型），执行对应的处理
+			//		切页型： 『 当前页面 』要「 删除 」，『 目标页面 』要「 创建 」
+			//		插入型： 『 当前页面 』要「 挂起 」，『 目标页面 』要「 创建 」
+			//		弹出型： 『 当前页面 』要「 删除 」，『 目标页面 』要「 恢复 」
+			switch(recived_Msg_from_Queue_PageSwitch.cmd)
 			{
-					ring_return_page = current_page; // 当前页面快照：将 current_page 快照一下存进 ring_return_page
-					switch(ring_return_page)		 // 当前页面挂起：将当前页面挂起，等响铃页结束后再恢复
-					{
-						case PAGE_HOME:       ring_suspended_handle = TaskHandle_FirstPage_Clock; 
-											  vTaskSuspend(TaskHandle_FirstPage_Clock); break;
-						case PAGE_MENU:       ring_suspended_handle = TaskHandle_Menu;
-						 					  vTaskSuspend(TaskHandle_Menu); break;
-						case PAGE_SETTING:    ring_suspended_handle = TaskHandle_Setting; 
-											  vTaskSuspend(TaskHandle_Setting); break;
-						case PAGE_SETTIME:    ring_suspended_handle = TaskHandle_SetTime; 
-											  vTaskSuspend(TaskHandle_SetTime); break;
-						case PAGE_STOPWATCH:  ring_suspended_handle = TaskHandle_Stopwatch; 
-										      vTaskSuspend(TaskHandle_Stopwatch); break;
-						case PAGE_DINO:       ring_suspended_handle = TaskHandle_Dino; 
-											  vTaskSuspend(TaskHandle_Dino); break;
-						case PAGE_FLASH:      ring_suspended_handle = TaskHandle_Flash; 
-											  vTaskSuspend(TaskHandle_Flash); break;
-						case PAGE_MUSIC:      ring_suspended_handle = TaskHandle_Music; 
-											  vTaskSuspend(TaskHandle_Music); break;
-						case PAGE_BLUEREMOTE: ring_suspended_handle = TaskHandle_BlueRemote; 
-											  vTaskSuspend(TaskHandle_BlueRemote); break;
-						default: break;
-					}
+				/* ============ #1 切页型 ============ */
+				// （覆盖当前页面，当前页面要「 删除 」，目标页面要「 创建 」）
+				case PAGE_CMD_SWITCH :	
+						// #1.1 「 删除 」当前页面
+						if(page_task[current_page] != NULL)		// ← 防 vTaskDelete(NULL) 「删掉自己」
+						{
+							vTaskDelete(page_task[current_page]);
+							page_task[current_page] = NULL;         // 清掉野指针（如有遗忘：关于句柄的本质，请看笔记）
+						}
+						// #1.2 「 创建 」目标页面
+						xTaskCreate(page_desc[tgt_page].fn,       // 任务函数
+									page_desc[tgt_page].name,	   // 任务名
+									page_desc[tgt_page].stack,	   // 栈大小
+									NULL,
+									page_desc[tgt_page].priority, // 优先级
+									&page_task[tgt_page]);		   // 任务句柄 
+						break;
+
+				/* ============ #2 插入型 ============ */
+				// （中途插入新页面，当前页面要「 挂起 」，目标页面要「 创建 」）
+				case PAGE_CMD_PUSH	 :	
+						// #2.1 页面栈栈满 → 忽略（也就是说页面栈满了，新页面就进不来）
+						if(page_stack_top >= PAGE_STACK_DEPTH)
+						{
+							tgt_page = current_page;   // 本次请求被忽略，目标页面改为 current_page（因为第二步默认会更新 current_page，所以既然要忽略这个切换页，这里进行一个对 tgt_page 的修正）
+							break;
+						}
+
+						// #2.2 能走到这里：说明页面栈未满，所以按流程插入新页面
+						// #2.2.1 「压栈」：顺着栈往后继续记下"回来的页码"
+						page_stack[page_stack_top] = current_page;
+						page_stack_top++;
+						// #2.2.2 「 挂起 」当前页面
+						if(page_task[current_page] != NULL)		// 判空：防止 vTaskSuspend(NULL); 去把页面总管任务挂起
+						{
+							vTaskSuspend(page_task[current_page]);	// 挂起：挂起当前页面
+						}
+						Page_OnPreempt(current_page);			// 让位：对于当前任务的挂起，都要在挂起后走一个让位流程，就是对挂起的任务做一个善后处理，收走当前任务的独占硬件
+						// #2.2.3 「 创建 」目标页面
+						xTaskCreate(page_desc[tgt_page].fn,       // 任务函数
+									page_desc[tgt_page].name,	   // 任务名
+									page_desc[tgt_page].stack,	   // 栈大小
+									NULL,
+									page_desc[tgt_page].priority, // 优先级
+									&page_task[tgt_page]);		   // 任务句柄 
+						break;
+				
+				/* ============ #3 弹出型 ============ */
+				// （之前被中途插入，现在要恢复原样，当前页面要「 删除 」，目标页面要「 恢复 」）
+				case PAGE_CMD_POP	 :	
+						// #3.1 页面栈栈空 → 忽略（也就是说页面栈空了，没有要恢复的页面（不会出现这种情况，因为这里是“弹出型”））
+					    if(page_stack_top == 0) 
+						{
+							tgt_page = current_page;   // 本次请求被忽略，目标页面改为 current_page（因为第二步默认会更新 current_page，所以既然要忽略这个切换页，这里进行一个对 tgt_page 的修正）
+							break;               // 没东西可弹（正常不会走到；留着防下溢——uint8_t 下溢会让数组越界）
+						}
+						// #3.2 能走到这里：说明页面栈里有东西要弹出
+						// #3.2.1 「 删除 」当前页面
+						if(page_task[current_page] != NULL)		// ← 防 vTaskDelete(NULL) 「删掉自己」
+						{
+							vTaskDelete(page_task[current_page]);
+							page_task[current_page] = NULL;         // 清掉野指针（如有遗忘：关于句柄的本质，请看笔记）
+						}
+						// #3.2.2 「 弹栈 」取回要恢复的页面
+						page_stack_top--;
+						tgt_page = page_stack[page_stack_top];	// 注意：弹栈请求的信息里 目标页面 是 PAGE_NONE，目标页面要我们从页面栈去读取
+
+						// #3.2.3 「 恢复 」目标页面
+						Page_OnResume(tgt_page);					//归位：对于要进行恢复的页面，要先把状态摆好，也就是归位流程
+						 if(page_task[tgt_page] != NULL)             // 判空：防 vTaskResume(NULL)
+                         {
+							vTaskResume(page_task[tgt_page]);   // 再放人
+						 }
+                         break;
+
+				default:
+						tgt_page = current_page;   // 未知命令 → 同样忽略，当前页不变
+						break;
 			}
-			// #1.2 目标页面非响铃页
-			else	// 如果接下来要切换到的是其他（不是响铃页），那么当前页面要删掉
-			{
-					switch(current_page)		// 当前页面挂起
-					{
-						case PAGE_HOME: 	   vTaskDelete(TaskHandle_FirstPage_Clock); break;
-						case PAGE_MENU:        vTaskDelete(TaskHandle_Menu); break;
-						case PAGE_SETTING:     vTaskDelete(TaskHandle_Setting); break;
-						case PAGE_SETTIME:     vTaskDelete(TaskHandle_SetTime); break;
-						case PAGE_STOPWATCH:   vTaskDelete(TaskHandle_Stopwatch); break;
-						case PAGE_DINO:  	   vTaskDelete(TaskHandle_Dino); break;
-						case PAGE_FLASH:       vTaskDelete(TaskHandle_Flash); break;
-						case PAGE_MUSIC:       vTaskDelete(TaskHandle_Music); break;
-						case PAGE_BLUEREMOTE:  vTaskDelete(TaskHandle_BlueRemote); break;
-						case PAGE_ALARM_SET:   vTaskDelete(TaskHandle_Alarm_Set_UI); break;
-						case PAGE_ALARM_RING:  vTaskDelete(TaskHandle_Alarm_Ring); break;
-						default: break;
-					}
-			}
-			
-			
-			// #2.更新当前页面索引
-			current_page = target_page;
-			
-			// #3.打开目标页面
-			//    （如果当前页面是响铃页，那么“打开目标页面”就是「 恢复 」响铃页之前的页面；如果当前页面非响铃页，那么“打开目标页面”就是「 创建 」目标页面）
-			// #3.1 当前页面是响铃页
-			if(ring_suspended_handle != NULL && target_page == ring_return_page)	// 当前页面是响铃页，那么把之前页面恢复
-			{
-					vTaskResume(ring_suspended_handle);	// 按之前「 目标页面是响铃页 」时候的处理对之前页面的快照去恢复响铃页之前的页面
-					ring_suspended_handle = NULL;	// 恢复后清空快照
-			}
-			// #3.2 当前页面非响铃页
-			else
-			{
-				switch(target_page)	// 按照目标页面索引，创建对应的页面任务
-				{
-						case PAGE_HOME: 	 xTaskCreate( FirstPage_Clock,"Task_FirstPage_Clock", 128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_FirstPage_Clock);
-																break;
-						case PAGE_MENU:    	 xTaskCreate( Menu,"Task_Menu",128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Menu);
-																break;
-						case PAGE_SETTING:   xTaskCreate( SettingPage, "Task_SettingPage",128*2, NULL, (osPriority_t) osPriorityNormal + 1, &TaskHandle_Setting);
-																break;
-						case PAGE_SETTIME:   xTaskCreate( SetTime,"Task_SetTime",128*3,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_SetTime);
-																break;
-						case PAGE_STOPWATCH: xTaskCreate( stopwatch,"Task_stopwatch",128*3,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Stopwatch); 
-																break;
-						case PAGE_DINO:      xTaskCreate( dinopage,"Task_dinopage", 128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Dino);
-																break;
-						case PAGE_FLASH:     xTaskCreate( flashpage,"Task_flashpage",128*2,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Flash);
-																break;
-						case PAGE_MUSIC:     xTaskCreate( musicpage,"Task_musicpage",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Music);
-																break;
-						case PAGE_BLUEREMOTE:xTaskCreate( gyro_remote_page,"Task_gyro_remote_page",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_BlueRemote);
-																break;
-						case PAGE_ALARM_SET: xTaskCreate(Alarm_Set_UI, "Task_Alarm_Set_UI", 128*2, NULL, (osPriority_t)osPriorityNormal + 1, &TaskHandle_Alarm_Set_UI);
-																break;
-						case PAGE_ALARM_RING:xTaskCreate(Alarm_Ring, "Task_Alarm_Ring", 128*2, NULL, (osPriority_t)osPriorityNormal + 1, &TaskHandle_Alarm_Ring);
-																break;
-						default:
-																break;
-				}
-			}
+
+			// #第二步：更新 current_page 
+			current_page = tgt_page;
+
 		}
 		
 		// RTOS延时
@@ -865,7 +908,7 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
   if(GPIO_Pin == GPIO_PIN_1) // MPU6050 的运动中断
 	{
-		wake_source = WAKE_MOTION;	// 标记中断类型标志位 为 运动中断
+		pw.wake_source = WAKE_MOTION;	// 标记中断类型标志位 为 运动中断
 
 		if(pw.now_flag == SCREEN_OFF) // 是从  “熄屏，只有计步任务在运行”  中触发的 运动中断
 		{
@@ -879,7 +922,7 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 	
 	if(GPIO_Pin == GPIO_PIN_4)	// 按键（开机键）的中断
 	{
-		wake_source = WAKE_KEY;	// 标记中断类型标志位 为 按键中断
+		pw.wake_source = WAKE_KEY;	// 标记中断类型标志位 为 按键中断
 		
 		if(pw.now_flag == SCREEN_OFF) // 是从  “熄屏，只有计步任务在运行”  中触发的 按键中断
 		{
