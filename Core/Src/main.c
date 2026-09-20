@@ -411,6 +411,9 @@ void My_Main(void *argument)
 
 	// 创建闹钟管理任务
  	xTaskCreate(Alarm_Manager, "Alarm_Manager", 128, NULL, (osPriority_t) osPriorityNormal - 1, NULL);
+
+	// 创建蓝牙总管
+	Blue_Init();
 	
 	/*创建计步任务*/
 	xTaskCreate(step_counting_function,"task_step_counting", 128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Step_Counting);
