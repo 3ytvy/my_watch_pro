@@ -62,6 +62,7 @@ extern PowerState_t pw;   // 定义在 main.c
 
 typedef enum{
   PAGE_NONE   = 0,     // 不是任何页面：用于初始化 / 表示"当前无页面"
+
 	PAGE_HOME   = 1,     // 首页
 	PAGE_MENU,           // 菜单
 	PAGE_SETTING,        // 设置
@@ -70,9 +71,10 @@ typedef enum{
 	PAGE_DINO,           // 小恐龙
 	PAGE_FLASH,          // 手电筒
 	PAGE_MUSIC,          // 音乐
-	PAGE_BLUEREMOTE,     // 蓝牙遥控
 	PAGE_ALARM_RING,		 // 闹钟响铃页
 	PAGE_ALARM_SET,			 // 闹钟配置页
+  PAGE_BT_CONN,        // 蓝牙连接页
+  PAGE_GYRO_REMOTE,    // 陀螺仪遥控页
 
   PAGE_COUNT,          /* ← 纯计数哨兵，不是页面（所以要放到最后！） */
 }PAGE_NUM;

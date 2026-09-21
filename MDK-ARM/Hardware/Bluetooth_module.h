@@ -1,5 +1,5 @@
-#ifndef __BLUE_REMOTE_H
-#define __BLUE_REMOTE_H
+#ifndef __BLUETOOTH_MODULE_H
+#define __BLUETOOTH_MODULE_H
 
 #include <stdint.h>
 
@@ -24,7 +24,6 @@ typedef enum {
 void Blue_Init(void);
 int Blue_Send(const uint8_t *buf, uint8_t len);   /* 1=已交给DMA  0=未连接/DMA忙 */
 BtState_t Blue_Get_State(void); // 【供外部调用】函数接口：读「蓝牙模块状态」
-
 
 
 

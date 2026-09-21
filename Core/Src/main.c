@@ -46,6 +46,9 @@
 #include "Serial.h"
 #include "lift_int.h"
 #include "settime.h"
+#include "Bluetooth_module.h"
+#include "BtConn_Page.h"
+#include "Gyro_Remote.h"
 
 
 /* USER CODE END Includes */
@@ -116,18 +119,19 @@ static uint8_t page_stack_top = 0;			   // 页面栈栈顶索引：本质就是�
 
 // 各页面信息登记表
 static const PageDesc_t page_desc[PAGE_COUNT] = {
-//   索引（枚举）			任务函数			任务名		    栈大小				任务优先级 				 页面类型（覆盖/插入）
-    [PAGE_HOME]       = { FirstPage_Clock, "FirstPage_Clock", 128*2,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
-    [PAGE_MENU]       = { Menu,            "Task_Menu",       128*2,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
-    [PAGE_SETTING]    = { SettingPage,     "Task_SettingPage",128*2,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
-    [PAGE_SETTIME]    = { SetTime,         "Task_SetTime",    128*3,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
-    [PAGE_STOPWATCH]  = { stopwatch,       "Task_stopwatch",  128*3,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
-    [PAGE_DINO]       = { dinopage,        "Task_dinopage",   128*4,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
-    [PAGE_FLASH]      = { flashpage,       "Task_flashpage",  128*2,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
-    [PAGE_MUSIC]      = { musicpage,       "Task_musicpage",  128*4,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
-    [PAGE_BLUEREMOTE] = { gyro_remote_page,"Task_gyro_remote",128*4,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
-    [PAGE_ALARM_SET]  = { Alarm_Set_UI,    "Task_Alarm_Set",  128*2,  (osPriority_t) osPriorityNormal + 1 ,PAGE_OVERWRITE },
-    [PAGE_ALARM_RING] = { Alarm_Ring,      "Task_Alarm_Ring", 128*2,  (osPriority_t) osPriorityNormal + 1 ,PAGE_INSERT_THEN_RESTORE },  /* ← 插入型 */
+//   索引（枚举）			  任务函数			  任务名		          栈大小     			 任务优先级 				      页面类型（覆盖/插入）
+    [PAGE_HOME]         = { FirstPage_Clock, "FirstPage_Clock",         128*2,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_OVERWRITE },
+    [PAGE_MENU]         = { Menu,            "Task_Menu",               128*2,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_OVERWRITE },
+    [PAGE_SETTING]      = { SettingPage,     "Task_SettingPage",        128*2,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_OVERWRITE },
+    [PAGE_SETTIME]      = { SetTime,         "Task_SetTime",            128*3,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_OVERWRITE },
+    [PAGE_STOPWATCH]    = { stopwatch,       "Task_stopwatch",          128*3,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_OVERWRITE },
+    [PAGE_DINO]         = { dinopage,        "Task_dinopage",           128*4,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_OVERWRITE },
+    [PAGE_FLASH]        = { flashpage,       "Task_flashpage",          128*2,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_OVERWRITE },
+    [PAGE_MUSIC]        = { musicpage,       "Task_musicpage",          128*4,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_OVERWRITE },
+    [PAGE_ALARM_SET]    = { Alarm_Set_UI,    "Task_Alarm_Set",          128*2,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_OVERWRITE },
+    [PAGE_ALARM_RING]   = { Alarm_Ring,      "Task_Alarm_Ring",         128*2,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_INSERT_THEN_RESTORE },  /* ← 插入型 */
+	[PAGE_BT_CONN]  	= { BtConn_Page,	 "Task_BtConn_Page",	    128*2,		 (osPriority_t) osPriorityNormal + 1 ,		PAGE_OVERWRITE},
+	[PAGE_GYRO_REMOTE]  = { GyroRemote_Page, "Task_GyroRemote_Page",    128*4,		 (osPriority_t) osPriorityNormal + 1 ,		PAGE_OVERWRITE},
 };
 
 
@@ -550,7 +554,7 @@ static void Page_OnPreempt(uint8_t page)
     switch(page)
     {
         case PAGE_MUSIC : Music_OnPreempt();break;
-
+		case PAGE_GYRO_REMOTE : GyroRemote_OnPreempt(); break;
 	
 		default : break;
 	}
@@ -565,8 +569,12 @@ static void Page_OnPreempt(uint8_t page)
  * ============================================================ */
 static void Page_OnResume(uint8_t page)
 {
-    (void)page;     // 暂时没用到，防"未使用参数"警告
+	switch(page)
+	{
+		case PAGE_GYRO_REMOTE : GyroRemote_OnResume();  break;
 
+		default : break;
+	}
     /* 多数页面不用写：任务被 resume 时 vTaskDelay 的延时是【丢失】的（立刻返回），
        任务马上继续循环，下一轮自己就会重新驱动硬件 —— 比如音乐页每轮都有 Buzzer_SetFreq(note)。
        只有"恢复时必须主动做点什么"的页面才在这里加 case。 */

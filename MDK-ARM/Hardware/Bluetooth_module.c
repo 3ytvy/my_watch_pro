@@ -6,7 +6,7 @@
 #include "cmsis_os.h"
 #include "usart.h"      // 拿到 huart1（在CubeMX进行了对 UART1 的配置）
 #include "public.h"
-#include "Blue_Remote.h"
+#include "BlueTooth_module.h"
 
 #include <stdio.h> 
 
@@ -686,3 +686,6 @@ static void Blue_Do_Power_On(void)
     /* #3. 状态：已上电，未连接 */
     bt_state = BT_IDLE;
 }
+
+
+
