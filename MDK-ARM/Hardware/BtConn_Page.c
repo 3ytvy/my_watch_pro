@@ -1,4 +1,4 @@
-/* ============================================================================
+﻿/* ============================================================================
  * 通用蓝牙连接页 —— 实现
  * ============================================================================
  * 【流程】
@@ -73,26 +73,30 @@ static void BtConn_Draw(void)
 {
     OLED_Clear();
 
+    /* ---- 第 1 行：标题（4 字 = 64 像素）---- */
     OLED_ShowChinese(0, 0, "蓝牙连接");
 
-    /* 状态（翻译 bt_state）*/
+    /* ---- 第 2 行：状态（翻译 bt_state，居中放）----
+       2 字 = 32 像素 ⇒ x=48 居中；4 字 = 64 像素 ⇒ x=32 居中 */
     switch(Blue_Get_State())
     {
-        case BT_OFF:        OLED_ShowChinese(32, 24, "未上电");   break;
-        case BT_IDLE:       OLED_ShowChinese(32, 24, "未连接");   break;
-        case BT_CONNECTING: OLED_ShowChinese(32, 24, "连接中");   break;
-        case BT_CONNECTED:  OLED_ShowChinese(32, 24, "已连接");   break;
+        case BT_OFF:        OLED_ShowChinese(48, 24, "未上电");   break;
+        case BT_IDLE:       OLED_ShowChinese(48, 24, "未连接");   break;
+        case BT_CONNECTING: OLED_ShowChinese(48, 24, "连接中");   break;
+        case BT_CONNECTED:  OLED_ShowChinese(48, 24, "已连接");   break;
         case BT_FAILED:     OLED_ShowChinese(32, 24, "连接失败"); break;
-        default:            OLED_ShowChinese(32, 24, "未知");    break;
+        default:            OLED_ShowChinese(48, 24, "未知");    break;
     }
 
-    /* 两个按钮 */
-    OLED_ShowChinese(8,  54, "连接");
-    OLED_ShowChinese(88, 54, "返回");
+    /* ---- 第 4 行：两个按钮 ----
+       ★ y 从 54 改成 48：原来 54+16 = 70 > 64，字的下面 6 个像素被屏幕切掉 ✗
+       ★ 反色框从 32×12 改成 32×16：原来 12 高盖不住 16 高的汉字 ✗ */
+    OLED_ShowChinese(8,  48, "连接");
+    OLED_ShowChinese(88, 48, "返回");
 
     /* 选中反色 */
-    if(btconn_cursor == BTN_CONN_CONNECT)  OLED_ReverseArea(8,  54, 32, 12);
-    else                                   OLED_ReverseArea(88, 54, 32, 12);
+    if(btconn_cursor == BTN_CONN_CONNECT)  OLED_ReverseArea(8,  48, 32, 16);
+    else                                   OLED_ReverseArea(88, 48, 32, 16);
 
     OLED_Update();
 }

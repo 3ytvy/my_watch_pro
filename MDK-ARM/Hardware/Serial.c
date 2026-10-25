@@ -1,4 +1,4 @@
-#include "stm32f1xx_hal.h"
+﻿#include "stm32f1xx_hal.h"
 #include <stdio.h>
 #include <stdarg.h>
 #include <usart.h>

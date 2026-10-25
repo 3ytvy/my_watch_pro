@@ -1,4 +1,4 @@
-#include "stm32f1xx_hal.h"
+﻿#include "stm32f1xx_hal.h"
 
 //引入ADC句柄
 extern ADC_HandleTypeDef hadc1;

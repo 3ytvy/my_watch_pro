@@ -1,4 +1,4 @@
-/* USER CODE BEGIN Header */
+﻿/* USER CODE BEGIN Header */
 /**
   ******************************************************************************
   * @file    gpio.h
@@ -39,6 +39,10 @@ extern "C" {
 void MX_GPIO_Init(void);
 
 /* USER CODE BEGIN Prototypes */
+
+/* ★新加：蓝牙模块三个控制脚的初始化（PB5=RST / PB4=KEY / PB3=STATE）
+   —— 实现在 gpio.c 的 USER CODE BEGIN 2 段，由 main.c 的 My_Init() 调用 */
+void BT_GPIO_Init(void);
 
 /* USER CODE END Prototypes */
 

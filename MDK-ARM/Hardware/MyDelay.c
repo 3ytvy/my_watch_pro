@@ -1,4 +1,4 @@
-#include "stm32f1xx_hal.h"
+﻿#include "stm32f1xx_hal.h"
 
 void Delay_us(uint32_t us)
 {

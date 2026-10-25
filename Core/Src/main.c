@@ -1,4 +1,4 @@
-/* USER CODE BEGIN Header */
+﻿/* USER CODE BEGIN Header */
 /**
   ******************************************************************************
   * @file           : main.c
@@ -39,16 +39,27 @@
 #include "AD.h"
 #include "Key.h"
 #include "Menu.h"
-#include "dino.h"
 #include "MPU6050.h"
 #include "step_counting.h"
 #include "MyDelay.h"
 #include "Serial.h"
+#include "Stopwatch_Page.h"
 #include "lift_int.h"
-#include "settime.h"
 #include "Bluetooth_module.h"
 #include "BtConn_Page.h"
 #include "Gyro_Remote.h"
+
+/* ★改：各页面模块的头文件直接列在这里 —— 一个页面一个头。
+        原来这几个声明是靠 Menu.h "转手"的（Menu.h 里那批重复声明下一步要清），
+        顺手去掉了一行重复的 Stopwatch_Page.h。 */
+#include "Home_Page.h"
+#include "Setting_Page.h"
+#include "SetTime_Page.h"
+#include "Flash_Page.h"
+#include "Dino_Game.h"
+#include "Game_Page.h"
+#include "Alarm.h"
+#include "Music_Page.h"
 
 
 /* USER CODE END Includes */
@@ -88,17 +99,29 @@ PowerState_t pw = {
 };
 
 
-int Clkflag1;
+/* ★新加（2026-09-28）：MPU6050 体检观察点
+   心跳任务每秒读一次 WHO_AM_I，结果放在这两个变量里，调试时在 Watch 窗口看。
+   【为什么放心跳里】不管别的任务（计步/页面/低功耗）有没有在跑，
+   心跳任务一定是活的 —— 所以这两个数能独立回答"MPU 这条线通不通"。
+       g_mpu_id     ：正常 = 104（0x68）
+                      | 255（0xFF）= 线上没人应答（接线/上拉/供电/器件）
+                      | 0   = 读到全 0（器件睡着 / 没被配置）
+       g_mpu_id_cnt ：读了多少次（这个数在涨 = 心跳在跑，读也在跑）
+   驱动内部还有几个计数器（在 MPU6050.c 里，一起看能定位到具体哪一环）：
+       g_mpu_ok / g_mpu_fail_ack / g_mpu_fail_bogus / g_mpu_wakeup / g_mpu_last4 */
+volatile uint8_t  g_mpu_id     = 0;
+volatile uint32_t g_mpu_id_cnt = 0;
 
 
-extern uint8_t game_Flag; // 引入这个判断游戏是否在进行的标志位
-
+/* ★改：删了三个老骨头 ——
+        · int Clkflag1;            老首页的返回值（首页早就重构成 Home_Page 了）
+        · extern uint8_t game_Flag; 游戏改成自己走拍子之后，这个变量没人定义了
+        · extern int Key_Num;       main.c 里一次都没用过（Key.h 里已经有声明）*/
 extern int press_time;
-extern int Key_Num;
 
 
 
-uint8_t test_MPU6050_Gesture_IsWristRaise = 0;
+/* ★改：删了调试残留 test_MPU6050_Gesture_IsWristRaise（定义了没人读写）*/
 
 /*各任务函数的任务句柄*/
 
@@ -113,30 +136,39 @@ TaskHandle_t page_task[PAGE_COUNT];
 
 
 // 页面栈的配置（页面总管模块）
-#define PAGE_STACK_DEPTH 1    				   // 页面栈大小：如果填 1 = 不允许嵌套；想放开的话改大即可 
+#define PAGE_STACK_DEPTH 5    				   // 页面栈大小：如果填 1 = 不允许嵌套；想放开的话改大即可 
 static uint8_t page_stack[PAGE_STACK_DEPTH];   // 页面栈本体：本体就是一个数组 只存页面页码（相关定义请看public.h的PAGE_NUM枚举），不存页面任务句柄 
 static uint8_t page_stack_top = 0;			   // 页面栈栈顶索引：本质就是一个存数据（指向的页码）的变量
 
+/* ★改（2026-09-27）：登记表里的【栈大小】整体收了一档。
+   原来 128*4 = 2048 字节对这些页面太宽裕，而堆只有 10KB（SRAM 一共 20KB）——
+   "音乐页(2048) + 播放子任务(2048)"两个就把堆撞死了（症状：点开始播放卡死）。
+   收完：恐龙/音乐/遥控 128*4→128*3，计步 128*4→128*2（另外几处见各文件）。
+   ★ 最终依据是每个任务的【栈水位】：跑起来后用 uxTaskGetStackHighWaterMark(句柄)
+     看"历史最低剩余"，再决定收第二刀还是调回去。
+   ★ 栈溢出有 vApplicationStackOverflowHook 兜底（不会静默出事）。
+   ★ 提醒：这里的数单位是【字】，128*2 字 = 1024 字节。 */
 // 各页面信息登记表
 static const PageDesc_t page_desc[PAGE_COUNT] = {
-//   索引（枚举）			  任务函数			  任务名		          栈大小     			 任务优先级 				      页面类型（覆盖/插入）
-    [PAGE_HOME]         = { FirstPage_Clock, "FirstPage_Clock",         128*2,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_OVERWRITE },
-    [PAGE_MENU]         = { Menu,            "Task_Menu",               128*2,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_OVERWRITE },
-    [PAGE_SETTING]      = { SettingPage,     "Task_SettingPage",        128*2,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_OVERWRITE },
-    [PAGE_SETTIME]      = { SetTime,         "Task_SetTime",            128*3,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_OVERWRITE },
-    [PAGE_STOPWATCH]    = { stopwatch,       "Task_stopwatch",          128*3,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_OVERWRITE },
-    [PAGE_DINO]         = { dinopage,        "Task_dinopage",           128*4,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_OVERWRITE },
-    [PAGE_FLASH]        = { flashpage,       "Task_flashpage",          128*2,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_OVERWRITE },
-    [PAGE_MUSIC]        = { musicpage,       "Task_musicpage",          128*4,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_OVERWRITE },
-    [PAGE_ALARM_SET]    = { Alarm_Set_UI,    "Task_Alarm_Set",          128*2,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_OVERWRITE },
-    [PAGE_ALARM_RING]   = { Alarm_Ring,      "Task_Alarm_Ring",         128*2,       (osPriority_t) osPriorityNormal + 1 ,      PAGE_INSERT_THEN_RESTORE },  /* ← 插入型 */
-	[PAGE_BT_CONN]  	= { BtConn_Page,	 "Task_BtConn_Page",	    128*2,		 (osPriority_t) osPriorityNormal + 1 ,		PAGE_OVERWRITE},
-	[PAGE_GYRO_REMOTE]  = { GyroRemote_Page, "Task_GyroRemote_Page",    128*4,		 (osPriority_t) osPriorityNormal + 1 ,		PAGE_OVERWRITE},
+//   索引（枚举）			  任务函数			  任务名		          栈大小     			 任务优先级 				      页面类型（覆盖/插入）            允不允许熄屏（0允许1不允许）
+    [PAGE_HOME]         = { Home_Page, 		 "Task_Home_Page",          128*2,       (osPriority_t)(osPriorityNormal + 1) ,      PAGE_OVERWRITE, 					0		},
+    [PAGE_MENU]         = { Menu,            "Task_Menu",               128*2,       (osPriority_t)(osPriorityNormal + 1) ,      PAGE_OVERWRITE, 					0		},
+    [PAGE_SETTING]      = { Setting_Page,     "Task_SettingPage",        128*2,       (osPriority_t)(osPriorityNormal + 1) ,      PAGE_OVERWRITE, 					1		},
+    [PAGE_SETTIME]      = { SetTime_Page,         "Task_SetTime",            128*3,       (osPriority_t)(osPriorityNormal + 1) ,      PAGE_OVERWRITE, 					1		},
+    [PAGE_STOPWATCH]    = { Stopwatch_Page,  "Task_stopwatch",          128*3,       (osPriority_t)(osPriorityNormal + 1) ,      PAGE_OVERWRITE, 					0		},
+    [PAGE_DINO]         = { Dino_Game,       "Task_Dino_Page",           128*3,       (osPriority_t)(osPriorityNormal + 1) ,      PAGE_INSERT_THEN_RESTORE,    		1		},
+    [PAGE_FLASH]        = { Flash_Page,       "Task_flashpage",          128*2,       (osPriority_t)(osPriorityNormal + 1) ,      PAGE_OVERWRITE, 					1		},
+    [PAGE_MUSIC]        = { musicpage,       "Task_musicpage",          128*3,       (osPriority_t)(osPriorityNormal + 1) ,      PAGE_OVERWRITE, 					1		},
+    [PAGE_ALARM_SET]    = { Alarm_Set_UI,    "Task_Alarm_Set",          128*2,       (osPriority_t)(osPriorityNormal + 1) ,      PAGE_OVERWRITE, 					1		},
+    [PAGE_ALARM_RING]   = { Alarm_Ring,      "Task_Alarm_Ring",         128*2,       (osPriority_t)(osPriorityNormal + 1) ,      PAGE_INSERT_THEN_RESTORE, 			1		},  
+	[PAGE_BT_CONN]  	= { BtConn_Page,	 "Task_BtConn_Page",	    128*2,		 (osPriority_t)(osPriorityNormal + 1) ,		PAGE_OVERWRITE,						1		},
+	[PAGE_GYRO_REMOTE]  = { GyroRemote_Page, "Task_GyroRemote_Page",    128*2,		 (osPriority_t)(osPriorityNormal + 1) ,		PAGE_OVERWRITE,						1		},
+	[PAGE_GAME] 	    = { Game_Page,		 "Task_Game_Page",	        128*2,		 (osPriority_t)(osPriorityNormal + 1) ,		PAGE_OVERWRITE,						1		},
 };
 
 
 QueueHandle_t Queue_PageSwitch;	// 页面总管队列的队列句柄
-QueueHandle_t Queue_Menu_Current_Page;	// 各个页面之间共用的滑动菜单当前指向的页面的标志的队列的队列句柄
+/* ★改：删了 Queue_Menu_Current_Page —— 全工程从没创建过/收发过这个队列 */
 
 uint8_t current_page;	// 当前正在显示的页面的标记
 
@@ -171,7 +203,8 @@ void MX_FREERTOS_Init(void);
 
 void My_Init(void);
 extern void Enter_StopMode(void);
-void My_TIM2_Handle(void);
+/* ★改：删了 `void My_TIM2_Handle(void);` —— 心跳早就从 TIM2 换成 vHeartbeatTask 了，
+        这个声明既没有定义也没有调用（纯尸体）。 */
 extern uint32_t GetTick(void);
 
 void My_Main(void *argument);
@@ -203,6 +236,11 @@ void My_Init(void)
 	extern QueueHandle_t Queue_Alarm_Manager;	// 闹钟管理队列的队列句柄
 	
 	HAL_GPIO_WritePin(GPIOB,GPIO_PIN_13,GPIO_PIN_SET); // 给 GPIO13 上电，保持电池供电（与硬件设计有关）
+
+	/* ★新加：蓝牙模块的三个控制脚初始化（PB5=RST / PB4=KEY / PB3=STATE）
+	         CubeMX 里【没】点过这三个脚，初始化写在 gpio.c 的 USER CODE BEGIN 2 段。
+	         放在 My_Init 里，是为了保证它在 MX_GPIO_Init() 之后、蓝牙第一次上电之前跑完。 */
+	BT_GPIO_Init();
 	
 	pw.ScreenOnTime = 5;	// 自定义允许无操作亮屏时间
 	pw.MCUOnTime = 10;		// 自定义允许无步数持续运行时间
@@ -217,11 +255,11 @@ void My_Init(void)
 	
 	Buzzer_SetFreq(0);
 	
-	filter_init();		// 初始化滤波器
-	peak_newvalue_init(&peak);
-	sample_count=0;
-	pw.loop_test_flag=0;
-	uint8_t i = 'A';
+	Step_Counting_Init();	// 初始化计步模块（滤波器 + 动态阈值 + 采样计数）
+	/* ★改（2026-09-28）：原来是三行 —— filter_init() / peak_newvalue_init(&peak) /
+	   sample_count=0 —— 这三个都是计步模块的内部零件，现在收进模块里了，
+	   外面只调这一个 Init。详细见 temp/draft/_本轮改动与接入说明.md */
+	/* ★改：原来这里有个 `uint8_t i = 'A';`，纯死变量（编译器早就提醒"声明未引用"），删了 */
 	
 	first_open_flag = 1;	// 初次开机标志位
 	
@@ -272,6 +310,18 @@ void vHeartbeatTask(void *argument)
 				}
 			}
 			pw.if_count = 0;	// if_count 是本秒是否有新步数，每秒归零：不管亮屏还是熄屏仅跑计步，每过 1 秒都把 if_count 清零
+
+			/* ★新加（2026-09-28）：MPU6050 体检 —— 每秒读一次 WHO_AM_I（正常 = 104）。
+			   放在心跳里，不依赖任何页面/计步任务是否在跑。
+			   ★ 两条路一起读，差别是"有没有判断逻辑"：
+			        g_mpu_id        走【带判断】的正规路径（检查 ACK，失败返回 0xFF）
+			        g_mpu_raw_*     走【不带任何判断】的原始路径（= 旧版代码的做法）
+			     两个一起看，就能分清"是硬件真不应答"还是"我写的判断逻辑错了"。 */
+			g_mpu_id = MPU6050_GetID();
+			g_mpu_id_cnt++;
+
+			/* 0x75 = WHO_AM_I；结果看 g_mpu_raw_ack / g_mpu_raw_data */
+			MPU6050_RawProbe(0x75);
 		}
 		
 		if(pw.if_count || pw.ScreenOff_Permit)  // 一旦检测到新步数，连续无步数计数清零（不连续了） || 禁止自动熄屏/STOP 时，根源性地不让 no_step_count 累积
@@ -309,7 +359,6 @@ void vHeartbeatTask(void *argument)
 			
 			
 			
-			pw.loop_test_flag++;//计步用的采样周期
 			
 			if(pw.key_open_flag) // key_open_flag是心跳任务里「是否轮询扫描 3 个主按键」的总开关。  - 1（亮屏/唤醒后）→ 每 1ms 调 Key_Tick() 正常扫键；  - 0（熄屏/STOP 后）→ 停掉轮询，改由按键外部中断（EXTI4/PA4）把系统唤醒。
 			{
@@ -324,10 +373,13 @@ void vHeartbeatTask(void *argument)
 				HAL_GPIO_WritePin(GPIOB,GPIO_PIN_13,GPIO_PIN_RESET);  // 关机业务：CTL（PB13）拉低
 			}
 			
-			if(game_Flag==1)  // 游戏进行中才执行游戏时钟分频
-			{
-				Dino_Tick();
-			}
+			/* ★改：删了原来的
+			        if(game_Flag==1) { Dino_Tick(); }
+			   两句。游戏（小恐龙）现在已经改成【自己走拍子】了 ——
+			   它自己是个页面任务，节拍在自己的循环里走，
+			   心跳任务不该再知道"有个游戏在跑"（那是另一种耦合）。
+			   顺带把原来那个隐形毛病也治了：游戏被闹钟顶替挂起时，
+			   心跳还在替它往前走。现在任务一挂起，游戏就冻住。 */
 
 			// 阻塞1ms
 			vTaskDelay(pdMS_TO_TICKS(1));
@@ -420,13 +472,30 @@ void My_Main(void *argument)
 	Blue_Init();
 	
 	/*创建计步任务*/
-	xTaskCreate(step_counting_function,"task_step_counting", 128*4,NULL,(osPriority_t) osPriorityNormal + 1,&TaskHandle_Step_Counting);
+	/* ★改：计步任务 128*4 → 128*2（它不用 printf，栈很浅；堆只有 10KB）*/
+	/* ★改（2026-09-28 撤回）：刚才把它从 128*2 加到 128*3，是"怕取锁那条链不够"的保险；
+	   但实测【代价太大】：多占 512 字节堆，而堆本来就卡在边界上 ——
+	   直接后果是【遥控页的第三个任务（每 50ms 发一帧的那个）建不起来】，
+	   表现成"按开始没反应、只有按停止才补发一帧"。
+	   （证据：g_heap_after_init 从 4024 掉到 3424；g_malloc_fail_cnt = 1）
+	   ★ 要不要再调，等实测的栈水位说话（uxTaskGetStackHighWaterMark），别靠猜。*/
+	xTaskCreate(step_counting_function,"task_step_counting", 128*2,NULL,(osPriority_t)(osPriorityNormal + 1),&TaskHandle_Step_Counting);
 	
 	current_page = PAGE_NONE; // 随便给个不是PAGE_XX的值，保证第一次进入页面总管任务时能正确切换到首页
 	
 	// 发送消息给页面总管队列，切换到首页
 	My_Send_Task_Queue(PAGE_HOME);
 	pw.ScreenOff_Permit = 0;
+
+	/* ★新加（2026-09-27）：量一下"常驻任务都建完之后，堆还剩多少"。
+	   —— 内存这东西不能再靠估 ✗（上次 RTC 就是估出来的四轮空转 ✗），
+	      这个数 + 失败时的 g_malloc_fail_free / g_malloc_fail_task，
+	      三个数一起看就能把账算到字节，然后一次配平 ✓。 */
+	{
+		extern volatile uint32_t g_heap_after_init;
+		extern uint32_t xPortGetFreeHeapSize(void);
+		g_heap_after_init = xPortGetFreeHeapSize();
+	}
 
 	vTaskDelete(NULL);
 
@@ -522,7 +591,7 @@ uint8_t test = 	0;
    * ============================================================ */
   static void restore_to_normal(uint8_t resume_step_task)
   {
-      pw.resume_flag     = 0;   	 // 清除 恢复请求标志位
+      pw.resume_flag     = WAKE_FROM_NONE;   	 // 清除 恢复请求标志位
       pw.into_stop_flag  = 0;  		 // 清除 进 STOP 请求标志位，防重复进停机
       pw.into_screen_off_flag = 0;   // 清除 熄屏请求标志位
       pw.time_count_s    = 0;
@@ -670,7 +739,7 @@ while(1)
 			// HAL_GPIO_WritePin(GPIOA, GPIO_PIN_3, GPIO_PIN_SET);
 			
 			/* 本次唤醒来自停机 */
-			pw.resume_flag = 2;  /* 给恢复请求标志位赋值 */
+			pw.resume_flag = WAKE_FROM_STOP;  /* 给恢复请求标志位赋值 */
 			continue;	// continue 后就是跳转到 while 的开头，带着resume_flag这个请求标志位，会进入下面的恢复逻辑
 		}
 		
@@ -684,7 +753,7 @@ while(1)
 
 				if(pw.wake_source == WAKE_KEY)	// 如果是熄屏中被按键触发的恢复
 				{
-					pw.resume_flag = 0;		// 清除恢复标志位，避免重复触发
+					pw.resume_flag = WAKE_FROM_NONE;		// 清除恢复标志位，避免重复触发
 					pw.wake_source = WAKE_NONE;	// 清除中断类型标志位，避免重复触发
 
 					pw.key_open_flag = 1;	// 允许心跳任务里的按键轮询扫描
@@ -704,7 +773,7 @@ while(1)
 						
 					if(MPU6050_Gesture_IsWristRaise() == 0) // 检测是否真正是抬腕 -0：未检测到抬腕（只是误入） -1：检测到抬腕
 					{
-						pw.resume_flag = 0; // 因为未检测到抬腕，恢复标志位重新置 0，不会再进入这个大if语块，相当于消除这个中断触发标志位
+						pw.resume_flag = WAKE_FROM_NONE; // 因为未检测到抬腕，恢复标志位重新置 0，不会再进入这个大if语块，相当于消除这个中断触发标志位
 						pw.into_screen_off_flag = 1; // 因为要重进熄屏状态，所以把 请求「 熄屏，只有计步任务在运行 」的标志位重新置回 1
 						pw.now_flag = SCREEN_OFF;  	// 置状态位为 熄屏只跑计步
 						continue;	// 这个 continue 是为了跳过下面的恢复逻辑，直接回到 while(1) 的开头，继续轮询
@@ -715,15 +784,24 @@ while(1)
 				
 					/* 从「 熄屏，只有计步任务在运行 」恢复到 正常状态 的处理 */
 					pw.now_flag = NORMAL; // 置状态位
-					pw.resume_flag = 0;	// 重新置恢复标志位为 0，避免重复触发
+					pw.resume_flag = WAKE_FROM_NONE;	// 重新置恢复标志位为 0，避免重复触发
 					
 					restore_to_normal(0);	// 恢复到正常状态，0 = 唤醒前计步任务没被挂起（从「熄屏只跑计步」醒），不用恢复
 				}
 
 				else if(pw.wake_source == WAKE_ALR)	// 如果是熄屏中被闹钟触发的恢复
 				{
-					
-					
+					/* ★改（2026-09-28）：这个分支【原来是空的】；和下面 STOP 分支同一处修补。
+					   不清标志位 → Task_LowPower 每 10ms 又进这个块（死循环），
+					   熄屏时被挂起的页面任务也就永远醒不过来。 */
+					pw.resume_flag = WAKE_FROM_NONE;	// 清除恢复标志位（必须！否则死循环）
+					pw.wake_source = WAKE_NONE;
+					pw.key_open_flag = 1;
+					NVIC_DisableIRQ(EXTI4_IRQn);
+					NVIC_DisableIRQ(EXTI9_5_IRQn);
+					pw.now_flag = NORMAL;
+					restore_to_normal(0);				// 0 = 从「熄屏只跑计步」醒，计步任务没被挂起
+					continue;
 				}
 			}
 			
@@ -732,7 +810,7 @@ while(1)
 			{
 				if(pw.wake_source == WAKE_KEY)	// 如果是停机中被按键触发的恢复
 				{
-					pw.resume_flag = 0;		// 清除恢复标志位，避免重复触发
+					pw.resume_flag = WAKE_FROM_NONE;		// 清除恢复标志位，避免重复触发
 					pw.wake_source = WAKE_NONE;	// 清除中断类型标志位，避免重复触发
 
 					pw.key_open_flag = 1;	// 允许心跳任务里的按键轮询扫描
@@ -754,7 +832,7 @@ while(1)
 					{
 						// 这里是没有检测到抬腕（误触发）的处理：改成进入熄屏
 
-						pw.resume_flag = 0;	// 因为未检测到抬腕，恢复标志位重新置 0，亦即标记没有恢复，从而不会再进入那个处理运动触发中断的函数块，相当于消除这个请求标志位
+						pw.resume_flag = WAKE_FROM_NONE;	// 因为未检测到抬腕，恢复标志位重新置 0，亦即标记没有恢复，从而不会再进入那个处理运动触发中断的函数块，相当于消除这个请求标志位
 						pw.into_screen_off_flag = 1;  // 手动置这个 请求进入 “熄屏只跑计步”态 的请求标志位，下次轮询检测到，就进入「熄屏只跑计步」的处理					
 						pw.now_flag = SCREEN_OFF;  	// 置状态位为 熄屏只跑计步
 						
@@ -767,13 +845,28 @@ while(1)
 					/* 没进入上面的 if，说明是真正的抬腕了，而且这里是从 STOP（停机）中被唤醒 */				
 					/* 从 STOP（停机）恢复到 正常状态 的处理 */
 					pw.now_flag = NORMAL; // 置状态位 为 正常状态
-					pw.resume_flag = 0;	// 重新置恢复标志位（请求标志位）为 0，避免重复触发
+					pw.resume_flag = WAKE_FROM_NONE;	// 重新置恢复标志位（请求标志位）为 0，避免重复触发
 					restore_to_normal(1);	// 恢复到正常状态， 1 = 唤醒前计步任务被 Prepare_To_Sleep 挂起了（从 STOP 醒），需要恢复
 				}
 
 				else if(pw.wake_source == WAKE_ALR)	// 如果是停机中被闹钟触发的恢复
 				{
-
+					/* ★改（2026-09-28）：这个分支【原来是空的】—— 既不恢复、也不清标志位。
+					   后果一：resume_flag 一直非 0 → Task_LowPower 每轮循环（10ms）
+					           都重新进这个恢复块 → 死循环，页面任务永远醒不过来。
+					   后果二（更严重）：进 STOP 时计步任务是被【挂起】的，
+					           而能把它放出来的只有这几条恢复路径 —— 这条是空的，
+					           于是它【永远是挂着的】。"计步任务根本没在跑"就是这么来的。
+					   闹钟要做的和按键一样：亮屏 + 把任务放出来。
+					   （响铃页由 Alarm_Manager 发命令、页面总管负责压上来，这里不用管它）*/
+					pw.resume_flag = WAKE_FROM_NONE;	// 清除恢复标志位（必须！否则死循环）
+					pw.wake_source = WAKE_NONE;
+					pw.key_open_flag = 1;				// 允许心跳任务扫键
+					NVIC_DisableIRQ(EXTI4_IRQn);
+					NVIC_DisableIRQ(EXTI9_5_IRQn);
+					pw.now_flag = NORMAL;				// 置状态位为 正常状态
+					restore_to_normal(1);				// 1 = 从 STOP 醒，计步任务要恢复
+					continue;
 				}
 			}
 		}
@@ -900,8 +993,10 @@ void Task_PageManager(void *argument)
 						break;
 			}
 
-			// #第二步：更新 current_page 
+
+			// #第二步：更新 current_page，并按登记表把新页面的熄屏政策摆好
 			current_page = tgt_page;
+			pw.ScreenOff_Permit = page_desc[tgt_page].keep_on;
 
 		}
 		
@@ -925,11 +1020,11 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 
 		if(pw.now_flag == SCREEN_OFF) // 是从  “熄屏，只有计步任务在运行”  中触发的 运动中断
 		{
-			pw.resume_flag = 1;	// 置 恢复请求标志位 为 1
+			pw.resume_flag = WAKE_FROM_SCREEN_OFF;	// 置 恢复请求标志位 为 1
 		}
 		else if(pw.now_flag == STOP) // 是从  “停机”  中触发的 运动中断
 		{
-			pw.resume_flag = 2;	// 置 恢复请求标志位 为 2
+			pw.resume_flag = WAKE_FROM_STOP;	// 置 恢复请求标志位 为 2
 		}
 	}
 	
@@ -939,11 +1034,11 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 		
 		if(pw.now_flag == SCREEN_OFF) // 是从  “熄屏，只有计步任务在运行”  中触发的 按键中断
 		{
-			pw.resume_flag = 1;	// 置 恢复请求标志位 为 1
+			pw.resume_flag = WAKE_FROM_SCREEN_OFF;	// 置 恢复请求标志位 为 1
 		}
 		else if(pw.now_flag == STOP) // 是从  “停机”  中触发的 按键中断
 		{
-			pw.resume_flag = 2;	// 置 恢复请求标志位 为 2
+			pw.resume_flag = WAKE_FROM_STOP;	// 置 恢复请求标志位 为 2
 		}
 	}
 
@@ -998,8 +1093,6 @@ int main(void)
 	HAL_GPIO_WritePin(GPIOB,GPIO_PIN_13,GPIO_PIN_SET); // 上电立刻拉高 PB13
 
 	My_Init();
-
-	uint8_t n=0;
 	
 
 	
@@ -1107,9 +1200,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
   }
   /* USER CODE BEGIN Callback 1 */
 	
-	if (htim->Instance == TIM3) {
-    My_TIM3_IRQHandler();
-  }
+
 	
   /* USER CODE END Callback 1 */
 }

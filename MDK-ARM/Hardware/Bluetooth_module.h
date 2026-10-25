@@ -1,4 +1,4 @@
-#ifndef __BLUETOOTH_MODULE_H
+﻿#ifndef __BLUETOOTH_MODULE_H
 #define __BLUETOOTH_MODULE_H
 
 #include <stdint.h>

@@ -17,6 +17,7 @@ JLinkLog.txt
 
 # ===================== 文档 =====================
 *.md
+!README.md
 *.txt
 
 # ===================== 敏感信息（将来加 ESP8266 WiFi 时注意） =====================
@@ -27,3 +28,7 @@ wifi_creds.h
 abc/
 bcd/
 cde/
+my_note/
+my_backup/
+temp/
+draft/

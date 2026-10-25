@@ -1,50 +1,35 @@
-/* ============================================================================
+﻿/* ============================================================================
  * 陀螺仪蓝牙遥控 —— 业务实现（独立草稿）
  * ============================================================================
- * 【这份文件是什么】
- *   陀螺仪遥控业务的完整实现，独立成一个文件，方便你自己往 Menu.c 里搬。
- *   结构：两个页面 + 三个任务。
+ * 【本文件是什么】遥控页（唯一的一页）
+ *   （"蓝牙连接页"已经分出去独立成 BtConn_Page.c 了，所以本文件现在只管遥控这一件事。）
  *
  * ┌──────────────────────────────────────────────────────────────────────┐
- * │  页面①  蓝牙连接页（通用）  BtConn_Page                              │
- * │            显示蓝牙状态 + 【连接】【返回】两个按钮                    │
- * │            连上之后 → 自动跳到 遥控页                                │
- * ├──────────────────────────────────────────────────────────────────────┤
- * │  页面②  遥控页              GyroRemote_Page                          │
- * │            显示"方向 + 速度"（实时预览）                              │
- * │            【开始遥控】才开始发蓝牙；【关闭遥控】直接断开             │
- * │            它自己开两个后台任务：姿态解算 + 蓝牙发送                  │
+ * │  GyroRemote_Page   遥控页（覆盖型页面）                              │
+ * │      显示"方向 + 速度"（实时预览，进页面先不发数据）                  │
+ * │      【开始遥控】才开始发蓝牙；【关闭遥控】归零 → 断开 → 回菜单      │
+ * │      它自己开两个后台任务：姿态解算 + 蓝牙发送                        │
  * └──────────────────────────────────────────────────────────────────────┘
  *
- * 【接入清单】搬到工程里时，别处要改这些（本文件只负责业务本身）
+ * 【谁管什么（这一层的关系）】
+ *   本文件            遥控业务：读姿态 → 映射成速度 → 组帧 → 按开关发
+ *   BtConn_Page.c     通用蓝牙连接页：谁要连蓝牙都用它（连上自动跳下一站）
+ *   Bluetooth_module  蓝牙驱动 + 事务（AT 指令、断电、重试、状态）
+ *                     本文件只用它对外三个口：Blue_Get_State / Blue_Send / Blue_Request_*
+ *   Page_Common       按键翻译 + 切页（本页不再自己碰按键编号、亮屏计时、熄屏政策）
  *
- *   1) public.h 的 PAGE_NUM 里加一项：
- *        PAGE_BT_CONN,          ← 蓝牙连接页（通用；放在 PAGE_BLUEREMOTE 附近就行）
- *      并把原来的 PAGE_BLUEREMOTE 当作"遥控页"用（不用改名，省事）
+ * 【本文件的按键只有一句 Page_ReadKey()】
+ *   · 遥控中：按任意键 = 停止发送（回到"开始"状态，但连接保持）
+ *   · 空闲时：上/下挪光标，确认执行
+ *   换输入模型（连按/长按/双击）只动那一处。
  *
- *   2) main.c 的 page_desc[] 里加一行：
- *        [PAGE_BT_CONN] = { BtConn_Page, "Task_BtConn", 128*2,
- *                           osPriorityNormal+1, PAGE_OVERWRITE },
- *
- *   3) Menu.c 里"陀螺仪遥控"那个菜单项，目标从 PAGE_BLUEREMOTE 改成 PAGE_BT_CONN
- *      （先进连接页，连上了自动跳到遥控页）
- *
- *   4) main.c 的 Page_OnPreempt / Page_OnResume 里各加两行：
- *        case PAGE_BLUEREMOTE : GyroRemote_OnPreempt(); break;
- *        case PAGE_BLUEREMOTE : GyroRemote_OnResume();  break;
- *
- *   5) 旧代码要删的：
- *        · Menu.c 里的 gyro_remote_page() / gyro_remote_UI() / MPU6050_Calculate_Task()
- *          / help_clean_value() / pos 及其相关的 ax..gz / Pitch / Roll / Yaw 全局变量
- *        · Menu.h 里对应的声明
- *      （注意：这些名字本文件里【没有复用】，所以删的时候不会撞车）
- *
- * 【本文件依赖的、工程里已有的东西】
- *   · Blue_Remote.h   —— Blue_Get_State() / Blue_Send() / Blue_Request_*()
- *   · MPU6050.h       —— MPU6050_GetData()
- *   · OLED.h          —— OLED_* 绘图
- *   · Key.h           —— Key_GetNum() / KeyNum
- *   · public.h        —— pw / PAGE_NUM / BtState_t(来自Blue_Remote.h)
+ * 【依赖】
+ *   Bluetooth_module.h —— Blue_Get_State() / Blue_Send() / Blue_Request_*()
+ *   MPU6050.h          —— MPU6050_GetData()（★改：现在会返回 MPU6050_OK / MPU6050_ERR）
+ *   MyRTC.h            —— MyRTC_NowMs()（★新加：量 dt 用）
+ *   OLED.h             —— OLED_* 绘图
+ *   Page_Common.h      —— Page_ReadKey() / Page_Goto()
+ *   public.h           —— pw / PAGE_NUM
  * ============================================================================ */
 
 #include "stm32f1xx_hal.h"
@@ -55,13 +40,21 @@
 #include "public.h"
 #include "Bluetooth_module.h"
 #include "MPU6050.h"
+/* ★改（2026-09-28）：MyI2C.h 不再需要 —— 总线复位（MyI2C_BusRecover）已经收进
+        MPU6050 模块内部：读失败时它自己会救一次总线再重读，页面这边一概不用管。
+   ★新加：MyRTC.h —— 下面算 dt 要量真实时间（MyRTC_NowMs()），原来漏了这个 include */
+#include "MyRTC.h"
 #include "OLED.h"
-#include "Key.h"
-#include "MyDelay.h"
+
+/* ★改：Key.h 不再需要 —— 按键已经交给 Page_ReadKey()，
+        本文件不再直接碰 Key_GetNum() / KeyNum 了。
+   ★改：MyDelay.h 也不再需要 —— 本文件从头到尾只用 vTaskDelay，没调过 MyDelay_*。 */
 
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+
+#include "Page_Common.h"
 
 
 /* ============================================================================
@@ -78,15 +71,34 @@
 
 /* ---- 姿态解算 ---- */
 #define GYRO_CALC_PERIOD_MS  10      /* 解算周期(ms) */
-#define GYRO_DELTA_T         0.01f   /* 互补滤波的采样周期(s)，要等于上面那个周期 */
+#define GYRO_DELTA_T         0.01f   /* 互补滤波采样周期的【兜底值】(s)：正常情况下用
+                                        MyRTC_NowMs() 量出来的真实 dt，只在第一拍 /
+                                        被顶替很久（>100ms）之后才退回这个值 */
+#define GYRO_LSB_PER_DPS     16.4f   /* ★新加：角速度"LSB → °/s"的换算系数。
+                                        GYRO_CONFIG=0x18 → ±2000°/s 档 → 16.4 LSB/(°/s)。
+                                        以前直接拿 LSB 当 °/s 用 = 把角速度放大了 16.4 倍 */
 
 /* ---- 蓝牙发送 ---- */
 #define GYRO_SEND_PERIOD_MS  50      /* 发送周期(ms) = 20Hz */
 #define GYRO_SEND_BUF_LEN    32      /* 组帧缓冲 */
 
 /* ---- 任务栈 ---- */
-#define GYRO_CALC_STACK      128*4
-#define GYRO_SEND_STACK      128*3
+/* ★★改（2026-09-27 第二版）：解算任务的栈【收回来】128*2 → 128*3
+   ————————————————————————————————————————————————————————————————
+   【为什么收回来】这一版给 MPU6050 的"整段访问"加了【互斥锁】✓，
+   而解算任务每拍都要走 `MPU_Lock()` → `xSemaphoreTake()` → `xQueueSemaphoreTake()`
+   —— 这条调用链【本身就不浅】✗，再加上它原有的"读 MPU + 互补滤波 + 浮点运算" ✓，
+   1024 字节很可能不够 ✗ → 一旦栈溢出就会【踩坏内核】（比如把临界区嵌套计数踩乱 ✗
+   → 中断永远开不回来 → 表现就是 `HAL_Delay` 死等、整个系统像死机 ✗✗）
+   ⇒ 所以还回 1536 ✓（栈溢出虽然有钩子兜底 ✓，但"够用"比"兜底"好 ✓）
+
+   【够不够放】实测：常驻建完剩 4024B ✓，
+       遥控页三个任务 = 页面 1120 + 解算 1632 + 发送 1120 = 3872B ✓ 刚好放得下 ✓
+       ⚠️ 富余只有 ~150B，偏紧 ✗ —— 所以遥控页如果又报 `g_malloc_fail_cnt > 0` ✗，
+          我们就从别处再腾（比如恐龙/音乐那两个 128*3 → 128*2 ✓）
+   【发送任务保持 128*2】它只做 `sprintf` + `Blue_Send` ✓，栈很浅 ✓ */
+#define GYRO_CALC_STACK      128*3
+#define GYRO_SEND_STACK      128*2
 
 
 /* ============================================================================
@@ -104,6 +116,22 @@ typedef struct {
 } RemoteCmd_t;
 
 static volatile RemoteCmd_t g_remote_cmd = {0, 0};
+
+/* ★★★临时诊断（定位"帧里全是 [c,100,-100]"用，看完就删）
+   把解算任务从 MPU6050 读到的【原始值】抄出来，显示在遥控页顶上。
+   怎么判读：
+     · 全是 0 或 -1 或 0xFFFF 之类 → **根本没读到 MPU**（I2C/接线/供电那条线）✗
+     · 是正常的加速度值（静止时 az≈+16000、ax/ay 接近 0；1g=16384）✓
+       → 那"读到"没问题，问题在【算法/缩放】✗（比如陀螺仪原始值没除 16.4）
+     · 静止时 ax/az 就在乱跳 → 数据不稳（供电/接触/量程）✗ */
+volatile int16_t dbg_ax = 0, dbg_az = 0, dbg_gx = 0;
+
+/* ★新加（2026-09-28）：遥控页的两个子任务"有没有建起来"
+   —— xTaskCreate 失败时是【静默】的（只调一下 malloc 失败钩子），句柄保持 NULL，
+      而页面照样画、照样响应按键，从界面上完全看不出来。
+   bit0 = 解算任务没建起来    bit1 = 发送任务没建起来    0 = 都建起来了 ✓
+   （实测吃过这个亏：发送任务建不起来 → "按开始没反应，只有按停止才补发一帧"）*/
+volatile uint8_t g_gyro_task_fail = 0;
 
 /* 遥控开关：1 = 遥控中（要发数据）  0 = 未开始（只预览，不发）
    写者：页面任务（按键） / 姿态解算任务（熄屏时强制清零）
@@ -226,17 +254,50 @@ static void GyroRemote_Calc_Task(void *argument)
     const float a = 0.9f;    /* 互补滤波系数：越大越信陀螺仪 */
     const float rad2deg = 57.29578f;   /* 180/π */
 
+    /* ★新加：用来量"真实 dt"的两个量（用途见下面循环里的说明） */
+    uint32_t now_ms;                 /* 本拍的 RTC 时间戳 */
+    uint32_t last_ms = 0;            /* 上一拍的 RTC 时间戳 */
+    float    dt;                     /* 两拍之间的真实间隔(s) */
+
     for(;;)
     {
         /* 只在【亮屏态】才解算：
            熄屏了用户看不见界面，继续解算纯属浪费（还抢 MPU6050 的 I2C）*/
         if(pw.now_flag == NORMAL)
         {
-            MPU6050_GetData(&ax, &ay, &az, &gx, &gy, &gz);
+            /* ★改：dt 改成【量出来的】，不再用固定 0.01 ——
+               vTaskDelay(10ms) 只是"干完活再睡 10ms"，所以真实周期
+               = 读一次的时间 + 10ms（突发读之前约 20ms、之后约 6ms），
+               再加上互斥锁会让周期抖动。写死 0.01 就等于把角速度乘错一个系数。 */
+            now_ms  = MyRTC_NowMs();
+            dt      = (float)(now_ms - last_ms) * 0.001f;
+            last_ms = now_ms;
+            if(dt <= 0.0f || dt > 0.1f)     /* 第一拍 / 被顶替很久(>100ms) → 用兜底值 */
+            {
+                dt = GYRO_DELTA_T;
+            }
+
+            /* ★改：读失败就【整拍跳过】—— 不喂滤波器、不更新速度。
+               坏数据(0xFFFF/0x0000)进了积分器会被"攒"起来，越积越偏。 */
+            if(MPU6050_GetData(&ax, &ay, &az, &gx, &gy, &gz) != MPU6050_OK)
+            {
+                vTaskDelay(pdMS_TO_TICKS(GYRO_CALC_PERIOD_MS));
+                continue;
+            }
+
+            /* ★临时诊断（看完删）：把原始值抄出来给屏幕看 */
+            dbg_ax = ax;
+            dbg_az = az;
+            dbg_gx = gx;
 
             /* --- 陀螺仪积分（短期准，长期会漂）--- */
-            roll_g  = roll  + (float)gx * GYRO_DELTA_T;
-            pitch_g = pitch + (float)gy * GYRO_DELTA_T;
+            /* ★★改：角速度要【除以量程系数】才是 °/s！
+               GYRO_CONFIG = 0x18 → ±2000°/s 档 → 16.4 LSB/(°/s)。
+               原来直接拿 LSB 当 °/s 用，等于把角速度放大了 16.4 倍 ——
+               静止时一点零偏（约 20°/s）经过 0.9 权重那个积分项，
+               稳态就能把角度顶到满速角 30°，于是输出恒定饱和成 [c,100,-100]。 */
+            roll_g  = roll  + ((float)gx / GYRO_LSB_PER_DPS) * dt;
+            pitch_g = pitch + ((float)gy / GYRO_LSB_PER_DPS) * dt;
 
             /* --- 加速度计解算（长期准，短期抖）--- */
             pitch_a = atan2f((float)(-ax), (float)az) * rad2deg;
@@ -297,17 +358,31 @@ static void GyroRemote_Send_Task(void *argument)
 
 
 /* ============================================================================
- * 七、页面②：遥控页
+ * 六、遥控页（本文件唯一的页面）
  * ============================================================================ */
 
 #define BTN_REMOTE_START   0
 #define BTN_REMOTE_CLOSE   1
 #define BTN_REMOTE_COUNT   2
 
-#define BAR_X          64       /* 速度条起始 x */
-#define BAR_Y_FB       26       /* 前后速度条 y */
-#define BAR_Y_LR       46       /* 左右速度条 y */
-#define BAR_MAX_W      60       /* 速度条最大宽度 */
+#define BAR_X          68       /* 速度条起始 x（向右挪一点，给左边的汉字让位）*/
+#define BAR_MAX_W      56       /* 速度条最大宽度（68+56 = 124 ≤ 128 ✓）*/
+
+/* ---- 四行布局 ----
+   ★ 屏幕 128×64、汉字 16×16 ⇒ 只有【4 行】可用，行距必须是 16。
+     原来那版把按钮放在 y=54：54+16 = 70 > 64 ⇒ 字的下面 6 个像素被切掉，
+     看起来就是"字被挡掉一半" ✗。现在按钮行放 y=48，48+16 = 64 正好贴底 ✓。 */
+#define ROW_TITLE_Y    0        /* 第 1 行：标题 */
+#define ROW_FB_Y       16       /* 第 2 行：前后 */
+#define ROW_LR_Y       32       /* 第 3 行：左右 */
+#define ROW_BTN_Y      48       /* 第 4 行：按钮 */
+
+/* 【临时诊断开关】默认关。
+   要看 MPU 体检那行（i/x/z/g）就把它改成 1 —— 它会画在第 1 行左边，
+   和标题重叠，只适合调试时看，正式用请保持 0。
+   （同一批数据在驱动里也有计数器：g_mpu_ok / g_mpu_fail_* / g_mpu_last4，
+     那些在 Watch 窗口就能看，不占屏幕。）*/
+#define GYRO_SHOW_DIAG 0
 
 static uint8_t gyro_cursor = BTN_REMOTE_START;
 
@@ -322,39 +397,56 @@ static void GyroRemote_Draw(void)
 
     OLED_Clear();
 
-    /* 标题（右边标出"遥控中"）*/
-    OLED_ShowChinese(0, 0, "陀螺仪遥控");
-    if(g_remote_sending)  OLED_ShowChinese(88, 0, "遥控中");
+    /* ---------- 第 1 行：标题 + 遥控状态 ---------- */
+    OLED_ShowChinese(0, ROW_TITLE_Y, "陀螺仪遥控");                      /* 5 字 = 80 像素 ✓ */
+    if(g_remote_sending)  OLED_ShowChinese(80, ROW_TITLE_Y, "遥控中");   /* 80+48 = 128，正好贴右边 ✓ */
 
-    /* ---------- 第一行：前后方向 ---------- */
-    if(fb > 0)       OLED_ShowChinese(0, 22, "前进");
-    else if(fb < 0)  OLED_ShowChinese(0, 22, "后退");
-    else             OLED_ShowChinese(0, 22, "停");
+    /* ---------- 第 2 行：前后方向 ---------- */
+    /* ★ 用词注意：字库里【没有「进」字】，写"前进"会显示成一个方框 —— 所以用「前行」*/
+    if(fb > 0)       OLED_ShowChinese(0, ROW_FB_Y, "前行");
+    else if(fb < 0)  OLED_ShowChinese(0, ROW_FB_Y, "后退");
+    else             OLED_ShowChinese(0, ROW_FB_Y, "停止");
 
-    /* 速度数字 */
-    OLED_Printf(0, 38, OLED_6X8, "%3d%%", fb_mag);
+    /* 速度数字（6×8，贴在汉字右边；+4 是为了在 16 高的行里垂直居中）*/
+    OLED_Printf(40, ROW_FB_Y + 4, OLED_6X8, "%3d%%", fb_mag);
 
     /* 速度条 */
     w = (uint8_t)((uint16_t)BAR_MAX_W * fb_mag / 100);
-    if(w > 0)  OLED_ReverseArea(BAR_X, BAR_Y_FB, w, 8);
+    if(w > 0)  OLED_ReverseArea(BAR_X, ROW_FB_Y + 4, w, 8);
 
-    /* ---------- 第二行：左右方向 ---------- */
-    if(lr > 0)       OLED_ShowChinese(0, 42, "右转");
-    else if(lr < 0)  OLED_ShowChinese(0, 42, "左转");
-    else             OLED_ShowChinese(0, 42, "直行");
+    /* ---------- 第 3 行：左右方向 ---------- */
+    if(lr > 0)       OLED_ShowChinese(0, ROW_LR_Y, "右转");
+    else if(lr < 0)  OLED_ShowChinese(0, ROW_LR_Y, "左转");
+    else             OLED_ShowChinese(0, ROW_LR_Y, "直行");
 
-    OLED_Printf(0, 58, OLED_6X8, "%3d%%", lr_mag);
+    OLED_Printf(40, ROW_LR_Y + 4, OLED_6X8, "%3d%%", lr_mag);
 
     w = (uint8_t)((uint16_t)BAR_MAX_W * lr_mag / 100);
-    if(w > 0)  OLED_ReverseArea(BAR_X, BAR_Y_LR, w, 8);
+    if(w > 0)  OLED_ReverseArea(BAR_X, ROW_LR_Y + 4, w, 8);
 
-    /* ---------- 底部按钮 ---------- */
-    if(g_remote_sending)  OLED_ShowChinese(8,  54, "停止");   /* 遥控中：按钮变"停止" */
-    else                  OLED_ShowChinese(8,  54, "开始");
-    OLED_ShowChinese(88, 54, "关闭");
+    /* ---------- 第 4 行：底部按钮 ---------- */
+    /* ★ 反色框改成 32×16（和汉字一样高）—— 原来是 12 高，盖不住 16 高的字 ✗ */
+    if(g_remote_sending)  OLED_ShowChinese(8,  ROW_BTN_Y, "停止");   /* 遥控中：按钮变"停止" */
+    else                  OLED_ShowChinese(8,  ROW_BTN_Y, "开始");
+    OLED_ShowChinese(88, ROW_BTN_Y, "关闭");
 
-    if(gyro_cursor == BTN_REMOTE_START)  OLED_ReverseArea(8,  54, 32, 12);
-    else                                 OLED_ReverseArea(88, 54, 32, 12);
+    if(gyro_cursor == BTN_REMOTE_START)  OLED_ReverseArea(8,  ROW_BTN_Y, 32, 16);
+    else                                 OLED_ReverseArea(88, ROW_BTN_Y, 32, 16);
+
+    /* ★★★临时诊断（看完删 —— 连同上面的 dbg_ 变量和 Calc_Task 里那三行）
+       i = MPU6050_GetID()，**这一个数是"内置对照实验"**：
+           它只读【1 个】寄存器（WHO_AM_I），而解算任务的 GetData 要连读【12 个】✗
+           正常值：0x68 = **十进制 104** ✓
+         · i=104 但 x/z/g 全是 -1  → 总线是通的 ✓，是【连读 12 个的过程中被打断】✗
+           （说明"两个任务抢总线"是真的 ✗ —— 换个不被打断的办法）
+         · i=-1（或 -1 之外的怪值）→ 【这一页上总线就是死的】✗
+           （那就查：是不是蓝牙上电/干扰把它带崩了 ✓ —— 见下面的测试）
+       x/z/g = 解算任务读到的原始值：x=加速度X  z=加速度Z  g=陀螺仪X
+           静止正常：z≈±8000（±4g 量程，1g≈8192）、x≈0、g≈0 */
+#if GYRO_SHOW_DIAG
+    OLED_Printf(0, 8, OLED_6X8, "i%d x%d z%d g%d",
+                (int)MPU6050_GetID(), (int)dbg_ax, (int)dbg_az, (int)dbg_gx);
+#endif
 
     OLED_Update();
 }
@@ -387,14 +479,46 @@ static void GyroRemote_Stop_Sub_Tasks(void)
 /*------------------------------------------------停掉两个后台任务*/
 
 
+/* ============================================================================
+ * ★ 2026-09-27：这里【曾经】加过一套"进页面挂起计步任务、退出恢复"的 MPU 独占
+ *   —— 已【撤掉】✗，原因记录如下（免得以后又走回头路）：
+ *
+ *   【当时的推断】计步任务和解算任务都在读 MPU6050，而底层是没加锁的软件 I2C ✗，
+ *     两个任务在 1ms 时间片边界上一撞，I2C 事务被拦腰截断 → 读回全 0xFF ✗
+ *     → atan2f 算出 ±135° → 速度饱和成 ±100 ✗
+ *
+ *   【为什么证伪】实测：**把计步任务挂起之后，帧还是 [c,100,-100]** ✗
+ *     ⇒ 说明读到的值【本来就不是"被抢坏的"】✗，我这个推断不成立 ✓
+ *     而且那套挂起/恢复还【把计步弄坏了】✗（净亏 ✗）——所以整段撤掉 ✓
+ *
+ *   【留下的工具】MyI2C_BusRecover() 还在 MyI2C.c 里 ✓
+ *     —— 它是"I2C 总线被卡住"时的标准解救动作，将来真遇到总线卡死时能用 ✓
+ *
+ *   【下一步】不猜了 ✗ —— 直接看原始数据：本页底部会显示解算任务读到的
+ *     ax / az / gx 原始值（临时诊断，定位完就删 ✓）
+ * ============================================================================ */
+
+
 /*函数：遥控页任务-----------------------------------------------------------------*/
 void GyroRemote_Page(void *argument)
 {
-    /* 【进页面】开两个后台任务 */
+    PageAct_t act;      /* ★改：本轮的按键语义（ACT_NONE / ACT_PREV / ACT_NEXT / ACT_OK）*/
+
+    /* 【进页面】开两个后台任务
+       ★改（2026-09-28）：建完【必须检查句柄】—— 堆不够时 xTaskCreate 会静默失败
+       （只调一下 malloc 失败钩子），句柄保持 NULL，页面照样跑，屏幕上一点看不出来。
+       ★ 实测就栽在这里：只剩"每 50ms 发一帧"的那个发送任务建不起来，
+         表现是"按开始没反应，只有按停止才补发一帧"（因为归零帧是页面任务自己发的，
+         而且带 5 次重试）—— 从界面上完全看不出是"任务没建起来" ✗。
+       g_gyro_task_fail 是给调试看的：bit0=解算没建起来，bit1=发送没建起来。 */
     xTaskCreate(GyroRemote_Calc_Task, "Gyro_Calc", GYRO_CALC_STACK, NULL,
                 (osPriority_t)osPriorityNormal + 1, &GyroRemote_Calc_Handle);
     xTaskCreate(GyroRemote_Send_Task, "Gyro_Send", GYRO_SEND_STACK, NULL,
                 (osPriority_t)osPriorityNormal + 1, &GyroRemote_Send_Handle);
+
+    g_gyro_task_fail = 0;
+    if(GyroRemote_Calc_Handle == NULL)  g_gyro_task_fail |= 0x01;   /* 解算任务没建起来 */
+    if(GyroRemote_Send_Handle == NULL)  g_gyro_task_fail |= 0x02;   /* 发送任务没建起来 */
 
     gyro_cursor      = BTN_REMOTE_START;
     g_remote_sending = 0;                 /* 进页面先"预览"状态，不发数据 */
@@ -405,14 +529,18 @@ void GyroRemote_Page(void *argument)
     {
         GyroRemote_Draw();
 
-        /* ---------- 按键 ---------- */
-        KeyNum = Key_GetNum();
+        /* ---------- 按键 ----------
+           ★改：统一走 Page_Common 的 Page_ReadKey()。
+                它内部已经替本页做了两件事：
+                  ① 只有【亮屏态】才响应按键（熄屏时按键归外部中断管）
+                  ② 有操作就把亮屏计时清零
+                还把按键编号（1/2/3）翻译成了语义动作（ACT_PREV/NEXT/OK）。
+           本页的额外条件是"遥控中按任意键都是停止"，所以先判这个、
+           再按语义动作走导航 —— 这正是 Page_ReadKey 说明里写的用法。 */
+        act = Page_ReadKey();
 
-        if(KeyNum != 0 && pw.now_flag == NORMAL)
+        if(act != ACT_NONE)
         {
-            pw.time_count_ms = 0;
-            pw.time_count_s  = 0;
-
             /* ★ 遥控中：按【任意键】= 停止发送（回到"开始"状态，但保持连接）
                理由：遥控中手在倾斜控制车，按键很别扭；
                     而如果按键完全不响应，用户就退不出来了。 */
@@ -423,15 +551,15 @@ void GyroRemote_Page(void *argument)
             }
             else
             {
-                if(KeyNum == 1)            /* 上一项 */
+                if(act == ACT_PREV)        /* 上一项 */
                 {
                     gyro_cursor = (gyro_cursor == 0) ? (BTN_REMOTE_COUNT - 1) : (gyro_cursor - 1);
                 }
-                else if(KeyNum == 2)       /* 下一项 */
+                else if(act == ACT_NEXT)   /* 下一项 */
                 {
                     gyro_cursor = (gyro_cursor + 1) % BTN_REMOTE_COUNT;
                 }
-                else if(KeyNum == 3)       /* 确认 */
+                else /* ACT_OK —— 确认 */
                 {
                     if(gyro_cursor == BTN_REMOTE_START)
                     {
@@ -447,7 +575,7 @@ void GyroRemote_Page(void *argument)
                            ③ 最后请求切页 */
                         GyroRemote_Stop_Sub_Tasks();     /* ① 归零 + 等它发完 + 清理子任务 */
                         Blue_Request_Disconnect();       /* ② 断开 + 断电 */
-                        My_Send_Task_Queue(PAGE_MENU);   /* ③ 回菜单 */
+                        Page_Goto(PAGE_MENU);   /* ③ 回菜单 */
                     }
                 }
             }
@@ -460,7 +588,7 @@ void GyroRemote_Page(void *argument)
 
 
 /* ============================================================================
- * 八、让位 / 归位钩子
+ * 七、让位 / 归位钩子
  * ============================================================================
  * 【为什么需要】遥控页被别的页面顶替（闹钟响）时，页面总管只会挂起
  *   【页面任务本身】，它自己开的两个后台任务不受影响 —— 会继续跑，
@@ -494,11 +622,14 @@ void GyroRemote_OnResume(void)
 
 
 /* ============================================================================
- * 九、说明：为什么本文件不碰"蓝牙什么时候上电/断电"的细节
+ * 八、说明：为什么本文件不碰"蓝牙什么时候上电/断电"的细节
  * ============================================================================
- *  页面只做两件事：
- *    进页面  → Blue_Request_Power_On()
- *    离开页面 → Blue_Request_Disconnect()
+ *  本页只碰一件事：
+ *    按【关闭遥控】→ 归零车机 → Blue_Request_Disconnect()
+ *
+ *  ★改：原来这儿还写着"进页面 → Blue_Request_Power_On()"——那是老版的流程。
+ *        现在上电是【通用连接页】的活（谁要连蓝牙都得先过它），
+ *        遥控页是"连上之后才被跳过来"的，所以不用自己上电。
  *
  *  剩下的（什么时候真的拉电源脚、失败怎么重试回滚）全是蓝牙总管的事，
  *  本文件【不知道也不关心】—— 这就是解耦。

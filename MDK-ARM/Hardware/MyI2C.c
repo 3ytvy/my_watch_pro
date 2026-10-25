@@ -1,4 +1,4 @@
-#include "stm32f1xx_hal.h"
+﻿#include "stm32f1xx_hal.h"
 #include "MyDelay.h"
 
 
@@ -178,6 +178,33 @@ uint8_t MyI2C_ReceiveAck(void)
 
 
 
+
+
+/*函数：I2C 总线复位（解救"被卡住的总线"）--------------------------------------------
+ * 【什么时候需要】主机在传输中途被打断时（比如"任务在时间片边界被挂起/切走"✗），
+ *   从机可能正把 SDA 拉低等下一个时钟 ✗ → 之后主机发的 START 会被当成无效，
+ *   读回来的数据全是 0xFF（因为 SDA 空闲时是高电平 ✓）。
+ *   实测症状：陀螺仪遥控发出去的帧【全是 [c,100,-100]】✗
+ *       （0xFFFF 喂给 atan2f ≈ ±135° → 超过满速角 30° → 速度饱和成 ±100 ✗）
+ * 【做法】SCL 敲 9 个脉冲（把从机还剩的位喂完 ✓）+ 补一个 STOP（SDA低→SCL高→SDA高）
+ *   ★ 这是 I2C 的标准解救动作，任何从机都认 ✓ */
+void MyI2C_BusRecover(void)
+{
+	uint8_t i;
+
+	MyI2C_W_SDA(1);					/* ① 主机先松手 */
+
+	for(i = 0; i < 9u; i++)			/* ② SCL 敲 9 下：从机最多还剩 9 位，一定放弃 */
+	{
+		MyI2C_W_SCL(0);
+		MyI2C_W_SCL(1);
+	}
+
+	MyI2C_W_SDA(0);					/* ③ 补一个 STOP，让它回到空闲 */
+	MyI2C_W_SCL(0);
+	MyI2C_W_SCL(1);
+	MyI2C_W_SDA(1);
+}
 
 
 /**

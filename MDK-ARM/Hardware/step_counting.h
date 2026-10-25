@@ -1,66 +1,51 @@
-#ifndef __STEP_COUNTING_H
+﻿#ifndef __STEP_COUNTING_H
 #define __STEP_COUNTING_H
 
-/*-------temp_text------*/
-extern int16_t aax;
-extern int16_t aay;
-extern int16_t aaz;
-/*-------temp_text------*/
+#include "public.h"     /* axis_info_t / SCREEN_OFF */
+
+/* ============================================================================
+ * 计步模块 —— 对外接口（实现全在 step_counting.c）
+ * ============================================================================
+ * 【本模块对外只有三样东西】
+ *      ① Step_Counting_Init()      上电初始化（main.c 的 My_Init 里调一次）
+ *      ② step_counting_function()  常驻计步任务（main.c 的 My_Main 里创建）
+ *      ③ step_count                当前步数（首页 / 菜单页显示用，只读）
+ *
+ * 【★ 接入注意】原来 My_Init 里那三行
+ *          filter_init();  peak_newvalue_init(&peak);  sample_count = 0;
+ *      现在换成一行：
+ *          Step_Counting_Init();
+ *
+ * 【这一轮把接口收了口】原来这些符号都露在外面，现在全收进 .c 里了：
+ *      filter_init / peak_newvalue_init / peak / slid / sample_count /
+ *      fil_ax / threshold_x..z / aax..aaz / Step_Counting / Step_Counting_for_samples
+ *      （其中 Step_Counting_for_samples 和 Step_Counting 函数体一字不差、
+ *        而且全工程没人调用，已删除 —— 需要的话从 git 历史里找回来）
+ *
+ * 【它跟谁配合】
+ *      MPU6050 模块 —— 取三轴加速度（总线安全由那个模块自己保证）
+ *      public.h 的 pw —— 状态机（熄屏时要把步数记给 if_count）
+ *      它自己       —— 采样节拍由本任务用 vTaskDelayUntil 管：每 50ms 一次（20Hz），
+ *                      不依赖任何别的任务
+ * ============================================================================ */
 
 
+/*函数：计步模块初始化-----------------------------------------------------------------------*/
+/* 【用途】main.c 的 My_Init 里调一次（上电初始化，在调度器起来之前调）。
+   【做什么】滤波器历史清零 + 动态阈值的"最大/最小值"摆成哨兵 + 采样计数归零。
+             都是"每次上电从头开始学"的动作。 */
+void Step_Counting_Init(void);
 
 
-//定义动态阈值结构体类型peak_value_t
-typedef struct{
-	axis_info_t newmax;//当前周期50个样本中的最大值
-	axis_info_t newmin;//当前周期50个样本中的最小值
-	axis_info_t oldmax;//上一个周期50个样本中的最大值
-	axis_info_t oldmin;//上一个周期50个样本中的最小值
-}peak_value_t;
-
-typedef struct{
-	axis_info_t new_sample;//上  次有效的数据
-	axis_info_t old_sample;//上上次有效的数据
-}slid_reg_t;
-//创建slid_reg_t的实例slid
-extern slid_reg_t slid;
-
-
-extern int16_t fil_ax;
-extern int16_t fil_ay;
-extern int16_t fil_az;
-
-extern int16_t threshold_x;
-extern int16_t threshold_y;
-extern int16_t threshold_z;
-
-extern peak_value_t peak;
-extern unsigned int sample_count;
-
-extern unsigned int step_count;
-
-
-
-void filter_init(void);
-
-void filter_calculate(int16_t ax,int16_t ay,int16_t az);
-
-void peak_newvalue_init(peak_value_t *peak);
-
-void peak_update(peak_value_t *peak,axis_info_t *cur_sample);
-
-void calculate_threshold(peak_value_t *peak);
-
-char slid_update(slid_reg_t *slid,axis_info_t *cur_sample);
-
-void detect_step(peak_value_t *peak,slid_reg_t *slid,axis_info_t *cur);
-
-
-
-void Step_Counting(void);
-
+/*函数：计步任务（常驻）---------------------------------------------------------------------*/
+/* 【用途】给 main.c 的 My_Main 的 xTaskCreate 用（栈建议 128*2），不要直接调它。
+   【节奏】每 50ms 采一次样（20Hz）。节拍由本任务自己用 vTaskDelayUntil 管，
+           不依赖任何别的任务 —— 读一次 MPU 花多久都不影响周期。 */
 void step_counting_function(void *argument);
 
+
+/* ---- 当前步数（只读：写它的只有计步模块内部） ---- */
+extern unsigned int step_count;
 
 
 #endif

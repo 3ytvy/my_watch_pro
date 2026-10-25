@@ -1,10 +1,8 @@
-#include "stm32f1xx_hal.h"
+﻿#include "stm32f1xx_hal.h"
 #include "MyRTC.h"
 #include "Menu.h"
 #include "OLED.h"
 #include "Key.h"
-#include "SetTime.h"
-#include "dino.h"
 #include "MPU6050.h"
 #include "lift_int.h"
 #include "AD.h"
@@ -19,14 +17,9 @@
 
 
 
-/*自加*/
-
-//#include "FreeRTOSConfig.h" 
-//#include "FreeRTOS.h"
 
 #include "main.h"
 #include "cmsis_os.h"
-////////////#include "queue.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "queue.h"
@@ -34,12 +27,10 @@
 #include "public.h"
 
 
-/*引自main.c的函数-------------------------------------------------------------------------*/
 
 
-
-
-extern void Enter_StopMode(void);/*引自main.c*/
+/* ★改：这里原来有一句 `extern void Enter_StopMode(void);` —— 全工程没有这个函数、
+        也从来没被调用过（低功耗现在走 Task_LowPower 的请求标志那套），删掉。 */
 
 /* 切页入口函数引入 */
 extern void My_Send_Task_Queue(PAGE_NUM target_page);
@@ -47,7 +38,7 @@ extern void My_Send_Pop(void);	// 引入退出本插入页的给页面管理队�
 
 
 extern uint8_t first_open_flag;/*引自main.c*/
-extern uint8_t key_irq;/*引自main.c*/
+
 
 /*-------------------------------------------------------------------------引自main.c的函数*/
 
@@ -66,414 +57,6 @@ uint8_t flash_running_flag = 0;
 uint8_t back_to_home_flag = 0;
 
 
-//void Menu_Init(void)
-//{
-//	MyRTC_Init();
-//	Key_Init();
-//	AD_Init();
-//	LED_Init();
-//}
-
-
-/*说明：UI函数都是用于被调用的*/
-
-
-
-
-
-
-
-
-
-
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-/////首页显示	BEGIN////////////////////////////////////////////////////////////////////////////////////////////
-/////首页显示	BEGIN////////////////////////////////////////////////////////////////////////////////////////////
-/////首页显示	BEGIN////////////////////////////////////////////////////////////////////////////////////////////
-/////首页显示	BEGIN////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-unsigned int open_time=0;
-uint8_t KeyNum;
-
-
-/*电池电压检测-----------------------------------------------------------------------------*/
-
-uint16_t ADValue;//存放读取到的AD值的变量
-float VBAT;//存放电池电压的变量
-int Battery_Capacity;//电池电量的变量
-
-void Show_Battery(void)
-{
-	
-	int sum=0;//在这个函数里定义，每次重新执行这个函数时候，这个变量又归零
-	for(int i=0;i<3000;i++)
-	{
-		ADValue=AD_GetValue();
-		sum+=ADValue;
-	}
-	ADValue=sum/3000;//这就是进行了均值滤波	
-	VBAT=(float)ADValue/4095*3.3;
-	
-	
-	Battery_Capacity=(ADValue-3296)*100/799;//乘100是因为直接转成百分比
-	if(Battery_Capacity<0){Battery_Capacity=0;}
-	
-		
-	if(Battery_Capacity==100)
-	{OLED_ShowNum(85,4,Battery_Capacity,3,OLED_6X8);}
-	else if(Battery_Capacity>=10)
-	{OLED_ShowNum(91,4,Battery_Capacity,2,OLED_6X8);}
-	else if(Battery_Capacity<10)
-	{OLED_ShowNum(97,4,Battery_Capacity,1,OLED_6X8);}
-	OLED_ShowChar(103,4,'%',OLED_6X8);
-	
-	
-	
-	if(Battery_Capacity==100)
-	{OLED_ShowImage(110,0,16,16,battery);}
-	else if(Battery_Capacity>=0)
-	{
-		OLED_ShowImage(110,0,16,16,battery);
-		OLED_ClearArea((112+Battery_Capacity/10),5,(10-Battery_Capacity/10),6);
-	}
-	
-}
-
-/*-----------------------------------------------------------------------------电池电压检测*/
-
-
-
-
-//首页UI--------------------------------------------------------------------------//
-
-void Show_Clock_UI(void)
-{
-	
-	MyRTC_ReadTime();
-	OLED_Clear();
-	Show_Battery();
-	//第一行显示 年-月-日 起始(0,0),横占59像素，竖占8像素
-	OLED_Printf(0,0,OLED_6X8,"%d-%d-%d,",MyRTC_Time[0],MyRTC_Time[1],MyRTC_Time[2]);
-//////	OLED_Printf(0,8,OLED_6X8,"step:%d",step_count);
-//////	OLED_Printf(0,8,OLED_6X8,"pw.now_flag:%d",pw.now_flag);
-//////	OLED_Printf(62,8,OLED_6X8,"r:%d",pw.resume_flag);
-	
-	//第一行后面显示星期英文,起始(60,0),横占24像素，竖占8像素
-	switch(MyRTC_Time[6]) 
-		{
-    case 0: OLED_Printf(60,0,OLED_6X8,"Sun.");OLED_ShowChinese(72,48,"日"); break;
-    case 1: OLED_Printf(60,0,OLED_6X8,"Mon.");OLED_ShowChinese(72,48,"一"); break;
-		case 2: OLED_Printf(60,0,OLED_6X8,"Tue.");OLED_ShowChinese(72,48,"二"); break;
-		case 3: OLED_Printf(60,0,OLED_6X8,"Wed.");OLED_ShowChinese(72,48,"三"); break;
-		case 4: OLED_Printf(60,0,OLED_6X8,"Thu.");OLED_ShowChinese(72,48,"四"); break;
-		case 5: OLED_Printf(60,0,OLED_6X8,"Fri.");OLED_ShowChinese(72,48,"五"); break;
-		case 6: OLED_Printf(60,0,OLED_6X8,"Sat.");OLED_ShowChinese(72,48,"六"); break;
-		}
-		
-//////////					OLED_Printf(0,15,OLED_6X8,"%d",HAL_GPIO_ReadPin(GPIOB,GPIO_PIN_13));
-//////////		
-//////////					OLED_Printf(0,35,OLED_6X8,"%x",MPU6050_GetID());		
-		
-	//在(16,16)显示 时-分-秒
-	OLED_Printf(8,18,OLED_14X28,"%02d:%02d:%02d",MyRTC_Time[3],MyRTC_Time[4],MyRTC_Time[5]);
-		
-	//显示菜单图标
-	OLED_ShowImage(3,48,16,16,Menu_ico);
-		
-//////////OLED_Printf(32,48,OLED_6X8,"step:%d",step_count);
-
-	//显示设置图标
-	OLED_ShowImage(109,48,16,16,Setting_ico);
-		
-	//显示星期几（在底部）
-	OLED_ShowChinese(40,48,"星期");
-	
-	//显示条条框框
-	OLED_DrawLine(0,17,128,17);
-	OLED_DrawLine(0,46,128,46);
-	OLED_DrawLine(85,0,85,16);
-	OLED_DrawLine(24,46,24,64);
-	OLED_DrawLine(104,46,104,64);
-		
-	//显示步数，（0,48）
-	OLED_ShowImage(0,8,8,8,Step_ico_samll);
-	OLED_Printf(8,8,OLED_6X8,"%d",step_count);
-		
-		
-	
-////////////		uint16_t sample_count = MPU6050_ReadFIFO_Accel(buffer_test, 100) ;
-
-////////////		OLED_Printf(0,8,OLED_6X8,"X=%d, Y=%d, Z=%d\r\n",buffer_test[5].x, buffer_test[5].y, buffer_test[5].z);
-
-
-
-}
-
-//--------------------------------------------------------------------------首页UI//
-
-
-//首页光标操作--------------------------------------------------------------------------//
-
-int Clkflag=1;//光标指示标志位
-//首页的不断取按键值并判断的函数
-void FirstPage_Clock(void *argument)//注意这个函数它的返回值是int，用于判断是要跳转到哪个界面
-{	
-	while(1)
-	{
-		OLED_Clear();
-		KeyNum=Key_GetNum();
-			
-			//Clkflag是选中哪一项的标志位，当光标选中“菜单”时，Clkflag=1，当光标选中“设置”时，Clkflag=2
-			
-			if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
-			{
-				key_irq = 1;
-			}
-			//判断按下哪个键（在亮屏情况下）
-			else if(KeyNum != 0 && pw.now_flag == NORMAL)
-			{
-				//亮屏计时手动复零
-				pw.time_count_ms = 0;
-				pw.time_count_s = 0;
-				
-				open_time=0;
-				if(KeyNum==1)//上一项
-				{
-					Clkflag--;
-					if(Clkflag<=0)
-						{
-						Clkflag=2;
-						}
-				}
-				else if(KeyNum==2)//下一项
-					{
-						Clkflag++;
-						if(Clkflag>=3)
-						{
-							Clkflag=1;
-						}
-					}
-					else if(KeyNum==3 && first_open_flag == 1)//开机初启
-					{first_open_flag = 0;}
-					else if(KeyNum==3 && first_open_flag == 0)
-					{	
-						OLED_Clear();//清屏准备跳转页面
-						OLED_Update();
-						//发送数据到页面管理列表
-						if(Clkflag == 1)
-						{
-							My_Send_Task_Queue(PAGE_MENU);
-							pw.ScreenOff_Permit = 0;
-						}
-						else if(Clkflag == 2)
-						{
-							My_Send_Task_Queue(PAGE_SETTING);
-							pw.ScreenOff_Permit = 1;
-						}
-////////						return Clkflag;	//只在选中的这个case里返回值，这样在main函数里clkflag1得到的就只有是选中的时候才有对应返回值（1或2），其他情况不返回
-				
-					}
-				else if(KeyNum==4)//被长按关机
-				{
-					HAL_GPIO_WritePin(GPIOB,GPIO_PIN_13,GPIO_PIN_RESET);
-					HAL_GPIO_WritePin(GPIOB,GPIO_PIN_12,GPIO_PIN_SET);
-				}
-			}	
-		switch(Clkflag)
-		{
-			case 1:
-				Show_Clock_UI();//显示主页UI
-				OLED_ReverseArea(3,48,16,16);//选中即反色
-				OLED_Update();
-				break;
-			case 2:
-				Show_Clock_UI();//显示主页UI
-				OLED_ReverseArea(109,48,16,16);//选中即反色
-				OLED_Update();
-				break;
-				
-		}
-	
-
-	
-			// RTOS 延时
-    vTaskDelay(pdMS_TO_TICKS(10));
-	}
-}
-
-
-//--------------------------------------------------------------------------首页光标操作//
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////首页显示	END////////
-///////////////////////////////////////////////////////////////////////////////////////首页显示	END////////
-///////////////////////////////////////////////////////////////////////////////////////首页显示	END////////
-///////////////////////////////////////////////////////////////////////////////////////首页显示	END////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-
-
-
-
-
-
-
-
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-/////设置功能	BEGIN////////////////////////////////////////////////////////////////////////////////////////////
-/////设置功能	BEGIN////////////////////////////////////////////////////////////////////////////////////////////
-/////设置功能	BEGIN////////////////////////////////////////////////////////////////////////////////////////////
-/////设置功能	BEGIN////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-
-
-
-
-
-
-
-
-/*“设置”界面UI------------------------------------------------------------------------*/
-
-void Show_SettingPage_UI(void)
-{
-	OLED_ShowImage(0,0,16,16,Return);
-	OLED_ShowChinese(0,16,"日期时间设置");
-}
-
-/*------------------------------------------------------------------------“设置”界面UI*/
-
-
-
-/*“设置”界面光标操作------------------------------------------------------------------------*/
-
-int Setflag=1;//这个是设置界面的光标位置指示位
-//这个函数是在这个设置界面里操作光标
-void SettingPage(void *argument)
-{
-	
-	
-	while(1)
-	{
-	OLED_Clear();
-		
-	uint8_t SetFlag_Temp=0;//这个临时变量是用来存放在设置界面光标的指示位的
-	//使用临时变量而不用SetFlag的原因是：
-	//SetFlag并不能反应按下了“确认”，它指示的是光标选中了哪个选项
-	//所以在 按下“确认” 的时候把SetFlag的值赋给临时变量SetFlag_Temp
-	//那么SetFlag_Temp就既能说明 已经按下了“确认”，并且它的值指示了是光标选中了哪个选项
-		
-	KeyNum=Key_GetNum();
-		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
-		{
-			key_irq = 1;
-		}
-	//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == NORMAL)
-		{
-			//亮屏计时手动复零
-				pw.time_count_ms = 0;
-				pw.time_count_s = 0;
-		if(KeyNum==1)//上一项
-		{
-			Setflag--;
-			if(Setflag<=0)
-				{
-				Setflag=2;
-				}
-		}
-		else if(KeyNum==2)//下一项
-			{
-				Setflag++;
-				if(Setflag>=3)
-				{
-					Setflag=1;
-				}
-			}
-		else if(KeyNum==3)//确认
-			{	
-				OLED_Clear();//清屏准备跳转页面
-				OLED_Update();	
-				//return Setflag;	//只在选中的这个case里返回值，这样在main函数里clkflag1得到的就只有是选中的时候才有对应返回值（1或2），其他情况不返回
-				//本来是return返回一个值，这里用变量SetFlag_Temp来存放，然后判断这个变量
-				SetFlag_Temp=Setflag;
-				//当按下“确认”按键时，给SetFlag_Temp赋值，指示现在选中的是哪个
-				//逻辑：如果没按这个“确认”按键，SetFlag_Temp的值是0，说明未按下安静
-				//		如果按下了“确认”按键，SetFlag_Temp就有值，而且其值指示现在选中的是哪个
-				//		所以在下面加上对SetFlag_Temp的值的判断函数
-				//注意这个SetFlag_Temp要清零
-			}
-		}
-			
-		//对SetFlag_Temp的值的判断函数
-		if(SetFlag_Temp==1)//说明选中的是返回键并且按下了
-		{
-			back_to_home_flag = 1;
-			My_Send_Task_Queue(PAGE_HOME);
-			pw.ScreenOff_Permit = 0;
-		}
-		else if(SetFlag_Temp==2)//说明选中的是“日期时间设置”并且按下了
-		{
-			OLED_Clear();//先清屏
-			/*向页面管理队列写数据*/
-			My_Send_Task_Queue(PAGE_SETTIME);
-			pw.ScreenOff_Permit = 1;
-			
-		}
-			
-	switch(Setflag)
-	{
-		case 1:
-			Show_SettingPage_UI();
-			OLED_ReverseArea(0,0,16,16);//选中即反色
-			OLED_Update();
-			break;
-		case 2:
-			Show_SettingPage_UI();
-			OLED_ReverseArea(0,16,96,16);//选中即反色
-			OLED_Update();
-			break;
-}
-		//RTOS延时
-		vTaskDelay(pdMS_TO_TICKS(10));
-	}
-}
-
-/*------------------------------------------------------------------------“设置”界面光标操作*/
-
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////设置功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////设置功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////设置功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////设置功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-
-
-
-
-
 
 
 
@@ -491,1894 +74,468 @@ void SettingPage(void *argument)
 
 
 
-/*滑动菜单界面-------------------------------------------------------------------------------------*/
+/* ============================================================================
+ * 菜单页 —— 重构版（四层结构）
+ * ============================================================================
+ * 【业务逻辑：和你原来完全一样】
+ *   · 7 个图标横向轮播，屏幕上同时看到 左/中/右 三个
+ *   · Key1 = 上一项，Key2 = 下一项（0 <-> 6 循环）
+ *   · Key3 = 确认 → 跳到该图标对应的页面
+ *   · 移动时图标平滑滑动；**只有"停下来"才响应按键**（防连按）
+ *   · 从第 1 项按"上一项" / 从第 7 项按"下一项" = 回绕，**瞬移不走动画**
+ *   · 第 7 项还没接页面 → 按了没反应
+ *
+ * 【分四层，层与层之间只有一条通道】
+ *
+ *      ┌─────────────────────────────────────────────────┐
+ *      │ 第四层  页面任务 Menu()          ← 主循环        │
+ *      ├─────────────────────────────────────────────────┤
+ *      │ 第三层  菜单逻辑                 ← 光标/按键/跳页 │
+ *      │            ↓ 只通过下面三个口跟动画层说话         │
+ *      ├─────────────────────────────────────────────────┤
+ *      │ 第二层  动画层  Menu_Anim_*      ← 可整层替换 ★  │
+ *      │            ↑ 只读菜单定义                        │
+ *      ├─────────────────────────────────────────────────┤
+ *      │ 第一层  菜单定义 menu_items[]    ← 纯数据表       │
+ *      └─────────────────────────────────────────────────┘
+ *
+ *     ★ 想换动画（弹性回弹 / 弧形 / 翻页 / 残影）→ **只改第二层**，
+ *       第三、四层一行都不用动。
+ *
+ * 【依赖】
+ *   Menu_Graph[]、Frame  —— 原 Menu.c 里的图标数据
+ *   My_Send_Task_Queue() —— 定义在 main.c
+ *   BtConn_Goto()        —— 通用蓝牙连接页（BtConn_Page.h）
+ * ============================================================================ */
 
-//一次显示3个图标（图标为32*32）
-//最左边图标的X坐标为0
-//正中间图标的X坐标为48
-//最右边图标的X坐标为96
-//每两个图标之间的间距为16
+#include "stm32f1xx_hal.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include "queue.h"
+
+#include "public.h"
+#include "Bluetooth_module.h"
+#include "BtConn_Page.h"
+#include "OLED.h"
+#include "Key.h"
 
 
+/* 外部依赖 */
+extern void My_Send_Task_Queue(PAGE_NUM target_page);   /* 定义在 main.c */
 
-/*
-动画的原理逻辑：
-		在外部的while循环里调用Menu_Aniamtion()函数
-		这样就会不断地对pre_selection和target_selection进行判断
-		只要pre_selection不等于target_selection（当按键按下时，target_selection的值改变）
-		就会触发Menu_Aniamtion()函数里的两个if判断，判断是向右移还是向左移
-		向左移和向右移是对称的，现在以向左移为例
-		向左移的代码里，x_pre -= Speed;这句就使x_pre的值不断（以speed步长）递减
-		在下面有个函数，OLED_ShowImage(x_pre,16,32,32,Menu_Graph[pre_selection]);
-		只要pre_selection和target_selection不等，x_pre就会不断变化（递增或递减）
-		直到pre_selection和target_selection相等
-		这是这个 上次选项 所对应的图标就已移动到所要到达的地方
-		而且在移动完成后，会完成对各参数的修改
-*/
+/* 屏幕常量 */
+#define SCR_W               128
+#define SCR_H               64
 
 
-	
-/*定义滑动菜单要用到的全局变量-----------------------------------------------------------------------------*/
+/* ############################################################################
+ * #
+ * #  第一层 · 菜单定义（纯数据：菜单有哪些项、跳到哪）
+ * #
+ * ############################################################################ */
 
-/*全局变量，不会随任务创建删除而被创建删除，是保存在内存中的*/
+#define MENU_COUNT          8       /* 菜单项数量（对应 Menu_Graph 的索引 0 ~ 6）*/
+#define MENU_GRAPH_MAX      9       /* Menu_Graph 的元素个数（索引 7 是"空白图标"）*/
 
-	int menuFlag=1;//菜单界面的光标指示标志位
-	//这个指示标志位反应的是当前选中图标的索引号
+/* 一个菜单项 = 跳到哪页 + 两个属性。
+   图标本身不用写在这里 —— 第 i 项用的就是 Menu_Graph[i] */
+typedef struct {
+    PAGE_NUM target;    /* 确认后跳到哪一页；PAGE_NONE = 这一项还没接 */
+    uint8_t  need_bt;   /* 1 = 需要蓝牙：切页前先过"通用蓝牙连接页" */
+} MenuItem_t;
 
-	uint8_t pre_selection;//上次选择的选项（即当前选项）
-	uint8_t target_selection;//目标选项（即按下按键后要到达的选项）
-	//以上两个selection指向Menu_Graph数组中各个图形的索引值
-	//这个“上次和下次”都是针对 要移动 来说的，应该把每次的 静止 都看成 要移动
-	
-	uint8_t x_pre = 48;//上次选项的x坐标
-	uint8_t Speed = 4;//速度，其实就是移动的步长
-	uint8_t move_flag=0;//开始移动的标志位，1表示开始移动，0表示移动停止，初值给0
-
-/*-----------------------------------------------------------------------------定义滑动菜单要用到的全局变量*/
-
-
-
-/*图标滑动函数-----------------------------------------------------------------------------*/
-
-//全部由 7 个图标
-void Menu_Aniamtion(void)
+static const MenuItem_t menu_items[MENU_COUNT] =
 {
-	OLED_Clear();//先清屏
-	OLED_ShowImage(42,10,44,44,Frame);//画边框
-	
-// #1.判断当前选项的索位号 和 目标选项的索位号的大小关系来得到整体三个图标的移动方向，本质就是修改x_pre
-	if(pre_selection<target_selection)//判断是否 当前选项的索位号 小于 目标选项的索位号（即要将当前移到比当前小的地方去）
-		//若是，则整体三个图标向左移动
-	{
-		
-		x_pre -= Speed;//上次选项的x坐标（本来在中央）不断以speed的步长来减去（就是移动了）
-		/*注意：只要通过改动x_pre就可以控制界面的三个图标一起动。因为界面的三个图标的x坐标分别是：x_pre-48、x_pre、x_pre+48，都与x_pre是相关的*/
-		
-		if(x_pre==0)//判断是否完成移动的方法：当前选项的x坐标（本来在中央48）被移动到0时，移动完成
-		{
-			//当前图标向左移动完成后的对各参数的修改
-			pre_selection=target_selection;//这时“上次选项”的索位号就加一
-			move_flag=0;//移动标志位置零
-			x_pre=48;//这时“新的上次选项”（即当前）的X坐标位就变为48即正中央
-		}
-	}
-	
-	else if(pre_selection>target_selection)//判断是否 当前选项的索位号 大于 目标选项的索位号（即要将当前移到比当前大的地方去）
-		//若是，则整体三个图标向右移动
-	{
-		
-		x_pre += Speed;//上次选项（本来在中央）的x坐标不断以speed的步长来增加（就是移动了）
-		/*注意：只要通过改动x_pre就可以控制界面的三个图标一起动。因为界面的三个图标的x坐标分别是：x_pre-48、x_pre、x_pre+48，都与x_pre是相关的*/
-		
-		if(x_pre==96)//判断是否完成移动的方法：当前选项的x坐标（本来在中央48）被移动到96时，移动完成
-		{
-			//当前图标向右移动完成后的对各参数的修改
-			pre_selection=target_selection;//这时“上次选项”的索位号就加一
-			move_flag=0;//移动标志位置零
-			x_pre=48;//这时“新的上次选项”（即当前）的X坐标位就变为48即正中央
-		}
-	}
-	
-// #2.将不断被修改的x_pre来体现到图形坐标里去到OLED显示，表现出移动	
-	
-	/* ---上次选项 所对应的图标的移动--*/
-	OLED_ShowImage(x_pre,16,32,32,Menu_Graph[pre_selection]);
-	//这个就是 上次选项 所对应的图标不断移动的函数
-	//因为只要pre_selection和target_selection不等
-	//x_pre就会不断变化（递增或递减），直到pre_selection和target_selection相等
-	//这是这个 上次选项 所对应的图标就已移动到所要到达的地方
-	
-	
-	/*---非上次选项 所对应的图标的移动----*/
-	//上次选项 的前面（左边）的图标的移动：
-	//只有当pre_selection>=1时，它的前面才会有图标
-	//这时三个整体移动，它前面的图标才会移动
-	if(pre_selection>=1)
-	{
-		OLED_ShowImage(x_pre-48,16,32,32,Menu_Graph[pre_selection-1]);
-	}
-	//上次选项 的后面（右边）的图标的移动
-	//只有当pre_selection<=4时，它的后面才会有图标
-	//这时三个整体移动，它后面的图标才会移动
-	if(pre_selection<=5)
-	{
-		OLED_ShowImage(x_pre+48,16,32,32,Menu_Graph[pre_selection+1]);
-	}
-	
-	//上次选项 的前面第二个（左边界的左边）的图标的移动
-	//只有当pre_selection>=2时，左边界的左边才会有图标
-	//这时三个整体移动，左边界的左边的图标才会移动
-	if(pre_selection>=2)
-	{
-		OLED_ShowImage(x_pre-96,16,32,32,Menu_Graph[pre_selection-2]);
-	}
-	
-	//上次选项 的后面第二个（右边界的右边）的图标的移动
-	//只有当pre_selection<=4时，右边界的右边才会有图标
-	//这时三个整体移动，右边界的右边的图标才会移动
-	if(pre_selection<=5)
-	{
-		OLED_ShowImage(x_pre+96,16,32,32,Menu_Graph[pre_selection+2]);
-	}
-	
-	
-	OLED_Update();
-}
-
-/*-----------------------------------------------------------------------------图标滑动函数*/
-
-
-
-/*通过按键来改变pre_selection和target_selection的函数-------------------------------------*/
-
-void Set_Selection(uint8_t mov_flag,uint8_t Pre_Selection,uint8_t Target_Selection)
-{
-	if(move_flag==1)//move_flag移动标志位如果被置一
-	//就改变pre_selection和target_selection的值使发生移动了
-	//上面那个函数被放在循环里，不断检测pre_selection和target_selection的值相不相同
-	{
-		pre_selection=Pre_Selection;
-		target_selection=Target_Selection;
-	}
-	Menu_Aniamtion();
-}
-
-/*--------------------------------------通过按键来改变pre_selection和target_selection的函数*/
-
-	
-	
-	
-	
-/*菜单界面UI--------------------------------------------------------------------------------*/
-
-//menuflag是由menuFlag传入
-//当前中央图标的索位号（0到7）是 menuFlag （menuflag）的值 -1 
-	
-void ShowMenu_UI(uint8_t menuflag)
-{
-	
-	OLED_Clear();
-	
-	OLED_ShowImage(42,10,44,44,Frame);
-	
-	int left,middle,right;
-
-	if(menuflag==1) //当前中央图标的索位号为0
-	{
-		middle=0;//中间是索位号为0的图标
-		left=7;//左边是空白图标
-		right=1;//右边是索位号为1的图标
-	}
-	else if(menuflag==7)//当前中央图标的索位号为6（最后一个图标）
-	{
-		middle=6;//中间是索位号为0的图标
-		left=5;//左边是索位号为5的图标
-		right=7;//右边是索位号为7的图标
-	}
-	else//当前中央图标的索位号为 menuFlag - 1
-	{
-		middle=menuflag-1;//中间是索位号为 menuFlag - 1的图标
-		left=menuflag-2;//左边是索位号为 menuFlag - 2的图标
-		right=menuflag;//右边边是索位号为 menuFlag的图标
-	}
-	
-	OLED_ShowImage(0,16,32,32,Menu_Graph[left]);//左边
-	OLED_ShowImage(48,16,32,32,Menu_Graph[middle]);//中央
-	OLED_ShowImage(96,16,32,32,Menu_Graph[right]);//右边
-	
-	OLED_Update();
-}
-
-/*--------------------------------------------------------------------------------菜单界面UI*/
-
-
-
-/*菜单界面光标操作--------------------------------------------------------------------------------*/
-
-void Menu(void *argument)
-{
-	
-
-	
-	uint8_t DirecFlag=0;//这是指代 按键按下后 是要将当前中央的图标移动到上一项还是下一项的 标志位
-	//置1：移动到上一项
-	//置2：移动到下一项
-	//每次检测到按键被按下，会对这个标志位置位
-	//然后调用 通过按键来改变pre_selection和target_selection的函数
-
-	uint8_t menuFlag_temp=menuFlag;
-			//因为左右移键一旦按下，menuFlag就发生变化
-			//这个变量用于存储按键按下之前menuFlag的值
-			//用来判断后续移动操作
-	
-	
-		while(1)
-		{
-			OLED_Clear();
-			KeyNum=Key_GetNum();
-			uint8_t menu_flag_temp=0;//临时标志位，原理同上，用于确认时候的
-		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
-		{
-			key_irq = 1;
-		}
-		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == NORMAL)
-		{
-			//亮屏计时手动复零
-				pw.time_count_ms = 0;
-				pw.time_count_s = 0;
-			if(KeyNum==1&& x_pre==48)//上一项(左键 PB1键)
-			{
-				DirecFlag=1;//要移动到上一项还是下一项的 标志位 置1，表示要移到上一项（整体左移）
-				move_flag=1;//移动标志位置1，表示要开始移动
-				menuFlag_temp=menuFlag;
-				menuFlag--;
-				if(menuFlag<=0)
-				{menuFlag=7;}
-			}
-			else if(KeyNum==2 && x_pre==48)//下一项（右键 PA6键）
-				{
-					DirecFlag=2;//要移动到上一项还是下一项的 标志位 置2，表示要移到下一项（整体右移）
-					move_flag=1;//移动标志位置1，表示要开始移动
-					menuFlag_temp=menuFlag;
-					menuFlag++;
-					if(menuFlag>=8)//本来>=9
-					{menuFlag=1;}
-				}
-			else if(KeyNum==3 && x_pre==48)//确认（PA4键）
-				{	
-					OLED_Clear();//清屏准备跳转页面
-					OLED_Update();	
-	//				return menuFlag;	//只在选中的这个case里返回值，这样在main函数里clkflag1得到的就只有是选中的时候才有对应返回值（1或2），其他情况不返回
-					menu_flag_temp = menuFlag;//临时标志位，原理同上，用于确认时候的。特别注意每次while循环开头要给这个临时标志位清零
-				}
-			}
-			
-			
-			
-
-						/*确定是按下“确认”后的 辨别跳转*/
-			if(menu_flag_temp==1)
-			{
-				/*back_to_home_flag = 1;	注意：这个还没用别的替代*/
-				/*向页面管理队列写数据*/
-				My_Send_Task_Queue(PAGE_HOME);
-				pw.ScreenOff_Permit = 0;
-			}
-			else if(menu_flag_temp==2)
-			{
-				/*向页面管理队列写数据*/
-				My_Send_Task_Queue(PAGE_STOPWATCH);
-				pw.ScreenOff_Permit = 1;
-			}
-			else if(menu_flag_temp==3)
-			{
-				/*向页面管理队列写数据*/
-				My_Send_Task_Queue(PAGE_FLASH);
-				pw.ScreenOff_Permit = 1;
-			}
-				else if(menu_flag_temp==4)
-				{
-					/*向页面管理队列写数据*/
-					My_Send_Task_Queue(PAGE_MUSIC);
-					pw.ScreenOff_Permit = 1;
-				}
-				else if(menu_flag_temp==5)
-				{
-					/*向页面管理队列写数据*/
-					My_Send_Task_Queue(PAGE_DINO);
-					pw.ScreenOff_Permit = 1;
-				}
-				else if(menu_flag_temp==6)
-				{
-					/*向页面管理队列写数据*/
-					BtConn_Goto(PAGE_GYRO_REMOTE);
-					pw.ScreenOff_Permit = 1;
-				}
-				
-				
-//////////////////						else if(menu_flag_temp==3){flashpage();}
-//////////////////////////						else if(menu_flag_temp==4){}
-//////////////////						else if(menu_flag_temp==5){dinopage();}
-//////////////////////////						else if(menu_flag_temp==6){}
-//////////////////////////						else if(menu_flag_temp==7){Gradienter();}
-			
-				
-			/*这个一连串if函数是例行的判断*/
-			/*判断内容：
-							0.因为原理是通过不断调用这个int Menu()的UI函数来显示UI
-							1.如果没有要发生移动，判断光标现在在哪，从而把现在UI显示出来
-							2.如果要发生移动，就执行图标移动函数
-			*/
-				
-				
-				#define Num 7 //全部图标数量
-
-				if(DirecFlag==1)//移动标志位为1： 向上/左移动
-				{
-					if(menuFlag_temp == 1)
-					{ShowMenu_UI(Num);}
-					
-					else if(menuFlag_temp >= 2 && menuFlag_temp <= Num)// 边界处理
-					{Set_Selection(move_flag,menuFlag_temp-1,menuFlag_temp-2);}					
-				}	
-				else if(DirecFlag==2)//移动标志位为2： 向下/右移动
-				{
-					if(menuFlag_temp >= 1 && menuFlag_temp <=Num - 1)// 边界处理
-					{Set_Selection(move_flag,menuFlag_temp-1,menuFlag_temp);}
-				
-					else if(menuFlag_temp == Num)
-					{ShowMenu_UI(1);}
-				}
-				else//移动标志位为其他，保持静止，显示当前
-				{
-					ShowMenu_UI(menuFlag_temp);
-				}
-					
-				//RTOS延时
-				vTaskDelay(pdMS_TO_TICKS(10));
-				
-			}
-}
-
-/*--------------------------------------------------------------------------------菜单界面光标操作*/
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////菜单功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////菜单功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////菜单功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////菜单功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-
-
-
-
-
-
-
-
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-/////秒表功能	BEGIN////////////////////////////////////////////////////////////////////////////////////////////
-/////秒表功能	BEGIN////////////////////////////////////////////////////////////////////////////////////////////
-/////秒表功能	BEGIN////////////////////////////////////////////////////////////////////////////////////////////
-/////秒表功能	BEGIN////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-
-
-
-
-
-
-
-
-/*秒表：计时器初始化、定义数组、变量-----------------------------------------------------------*/
-
-int stopwatch_UI(void);//先声明一下秒表的UI函数
-
-unsigned char time_buf[4]={0,0,0,0};//这个数组存放 分、秒、秒下面两位，都是两位两位，最后一位是小时数
-
-int sec_cen_total=0; //计数器的秒数总计，因为秒下面有两位，这里总数算的是秒下面两位为基本单位
-
-uint8_t stopwatch_flag = 1;
-
-uint8_t open_clk=0;//开始计时标志位，置1就是在计时，置0就是没在计时，初始是0
-
-uint8_t stopwatch_update_flag = 0;//中断到的标志位
-
-uint8_t paulse=0;//开始计时后暂时停止的标志位
-//置0表示：没有在计时过程中按暂停
-//置1表示：在计时过程中按了暂停
-//关系到：计时过程中“计次”要变成“继续”
-
-unsigned char time_lap_buf0[4]={0,0,0,0};//计次的数组0
-unsigned char time_lap_buf1[4]={0,0,0,0};//计次的数组1
-unsigned char time_lap_buf2[4]={0,0,0,0};//计次的数组2
-unsigned char time_lap_buf3[4]={0,0,0,0};//计次的数组3
-
-
-uint8_t lap_flag=0;//计次到第几行的标志位
-
-
-
-//TIM3的中断服务子程序，每10ms（0.01s）中断一次
-void My_TIM3_IRQHandler(void)
-{
-	/*中断服务子程序只去实现一个置标志位*/
-	stopwatch_update_flag = 1;
-}
-
-
-/*-----------------------------------------------------------秒表：计时器初始化、定义数组、变量*/
-
-
-
-
-
-
-/*秒表UI------------------------------------------------------------------------------------------*/
-
-int stopwatch_UI(void)
-{			
-	//显示计时
-	OLED_Printf(16,3,OLED_8X16,"%02d:%02d.%02d",time_buf[0],time_buf[1],time_buf[2]);
-
-	if(open_clk==0 && paulse==0)
-	{
-		OLED_ShowChinese(88,5,"开始");
-	}
-	else if(open_clk==1 && paulse==0)
-	{
-		OLED_ShowChinese(88,5,"计次");
-	}
-	else if(open_clk==0 && paulse==1)
-	{
-		OLED_ShowChinese(88,5,"继续");
-	}
-	OLED_ShowChinese(88,23,"暂停");
-	OLED_ShowChinese(88,41,"退出");
-	
-	if(time_buf[3] != 0)
-	{
-		OLED_Printf(0,7,OLED_6X8,"%02dh",time_buf[3]);
-	}
-	
-	//计次		
-	if(lap_flag==1)
-		{
-			OLED_Printf(23,22,OLED_6X8,"%02d:%02d:%02d",time_lap_buf0[0],time_lap_buf0[1],time_lap_buf0[2]);
-			if(time_lap_buf0[3]!=0){OLED_Printf(4,22,OLED_6X8,"%02dh",time_lap_buf0[3]);}//小时
-		}
-		else if(lap_flag==2)
-		{
-			OLED_Printf(23,22,OLED_6X8,"%02d:%02d:%02d",time_lap_buf0[0],time_lap_buf0[1],time_lap_buf0[2]);
-			OLED_Printf(23,30,OLED_6X8,"%02d:%02d:%02d",time_lap_buf1[0],time_lap_buf1[1],time_lap_buf1[2]);
-			if(time_lap_buf0[3]!=0){OLED_Printf(4,22,OLED_6X8,"%02dh",time_lap_buf0[3]);}//小时
-			if(time_lap_buf1[3]!=0){OLED_Printf(4,30,OLED_6X8,"%02dh",time_lap_buf1[3]);}//小时
-		}
-		else if(lap_flag==3)
-		{
-			OLED_Printf(23,22,OLED_6X8,"%02d:%02d:%02d",time_lap_buf0[0],time_lap_buf0[1],time_lap_buf0[2]);
-			OLED_Printf(23,30,OLED_6X8,"%02d:%02d:%02d",time_lap_buf1[0],time_lap_buf1[1],time_lap_buf1[2]);
-			OLED_Printf(23,38,OLED_6X8,"%02d:%02d:%02d",time_lap_buf2[0],time_lap_buf2[1],time_lap_buf2[2]);
-			if(time_lap_buf0[3]!=0){OLED_Printf(4,22,OLED_6X8,"%02dh",time_lap_buf0[3]);}//小时
-			if(time_lap_buf1[3]!=0){OLED_Printf(4,30,OLED_6X8,"%02dh",time_lap_buf1[3]);}//小时
-			if(time_lap_buf2[3]!=0){OLED_Printf(4,38,OLED_6X8,"%02dh",time_lap_buf2[3]);}//小时
-		}
-		else if(lap_flag==4)
-		{
-			OLED_Printf(23,22,OLED_6X8,"%02d:%02d:%02d",time_lap_buf0[0],time_lap_buf0[1],time_lap_buf0[2]);
-			OLED_Printf(23,30,OLED_6X8,"%02d:%02d:%02d",time_lap_buf1[0],time_lap_buf1[1],time_lap_buf1[2]);
-			OLED_Printf(23,38,OLED_6X8,"%02d:%02d:%02d",time_lap_buf2[0],time_lap_buf2[1],time_lap_buf2[2]);
-			OLED_Printf(23,46,OLED_6X8,"%02d:%02d:%02d",time_lap_buf3[0],time_lap_buf3[1],time_lap_buf3[2]);
-			if(time_lap_buf0[3]!=0){OLED_Printf(4,22,OLED_6X8,"%02dh",time_lap_buf0[3]);}//小时
-			if(time_lap_buf1[3]!=0){OLED_Printf(4,30,OLED_6X8,"%02dh",time_lap_buf1[3]);}//小时
-			if(time_lap_buf2[3]!=0){OLED_Printf(4,38,OLED_6X8,"%02dh",time_lap_buf2[3]);}//小时
-			if(time_lap_buf3[3]!=0){OLED_Printf(4,46,OLED_6X8,"%02dh",time_lap_buf3[3]);}//小时
-		}
-	
-}
-
-/*------------------------------------------------------------------------------------------秒表UI*/
-
-
-
-
-
-/*秒表光标操作函数----------------------------------------------------------------------------*/
-
-void stopwatch(void *argument)
-{
-	while(1)
-	{
-	
-	//秒表数据更新
-
-	if(stopwatch_update_flag == 1)
-	{
-		stopwatch_update_flag = 0;
-		//总数自增
-		sec_cen_total += 1;
-	
-		//总秒数转为数组里的数
-		time_buf[2] = sec_cen_total % 100;        // 0.01s 位  00~99
-		time_buf[1] = (sec_cen_total/100) % 60;   // 秒
-		time_buf[0] = (sec_cen_total/6000) % 60;  // 分
-		time_buf[3] = (sec_cen_total / 360000);    //小时
-	}	
-		
-	OLED_Clear();
-		
-	uint8_t stopwatch_flag_temp=0;
-	KeyNum=Key_GetNum();
-		
-		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
-		{
-			key_irq = 1;
-		}
-		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == NORMAL)
-		{
-			//亮屏计时手动复零
-				pw.time_count_ms = 0;
-				pw.time_count_s = 0;
-			if(KeyNum==1)//上一项
-		{
-			stopwatch_flag--;
-			if(stopwatch_flag<=0)
-				{
-				stopwatch_flag=3;
-				}
-		}
-		else if(KeyNum==2)//下一项
-			{
-				stopwatch_flag++;
-				if(stopwatch_flag>=4)
-				{
-					stopwatch_flag=1;
-				}
-			}
-		else if(KeyNum==3)//确认
-			{	
-				OLED_Clear();//清屏准备跳转页面
-				OLED_Update();	
-
-				stopwatch_flag_temp=stopwatch_flag;
-
-			}
-		}
-			
-			
-		//Temp的值的判断函数
-		if(stopwatch_flag_temp==1)//第一行被按下（开始 / 计次 / 继续）
-		{
-			if(open_clk==0 && paulse==0)					//按下前是没计时，按下就是开始计时
-			{
-				open_clk=1;//计时标志位置1表示在计时
-				HAL_TIM_Base_Start_IT(&htim3);//开启计数器TIM3 + 开中断
-			}
-			
-			else if(open_clk==1 && paulse==0)		//计时过程中，不是从按了“暂停”以后开始的
-//			//这里出过bug，就是这个else没写
-//			//else 不写的话，一按下“开始”按键，就会先上面那个open_clk==0成立，执行了open_clk=1;
-//			//导致open_clk==1，然后接下来就这个if，这个if又成立
-//			//就执行下面这些
-//			//造成：一按下“开始”就计了一次次00:00:00
-			{
-					lap_flag++;if(lap_flag>4){lap_flag=1;}
-					if(lap_flag==1)
-					{
-						time_lap_buf0[0] = time_buf[0];
-						time_lap_buf0[1] = time_buf[1];
-						time_lap_buf0[2] = time_buf[2];
-						time_lap_buf0[3] = time_buf[3];
-					}
-					else if(lap_flag==2)
-					{
-						time_lap_buf1[0] = time_buf[0];
-						time_lap_buf1[1] = time_buf[1];
-						time_lap_buf1[2] = time_buf[2];
-						time_lap_buf1[3] = time_buf[3];
-					}
-					else if(lap_flag==3)
-					{
-						time_lap_buf2[0] = time_buf[0];
-						time_lap_buf2[1] = time_buf[1];
-						time_lap_buf2[2] = time_buf[2];
-						time_lap_buf2[3] = time_buf[3];
-						
-					}
-					else if(lap_flag==4)
-					{
-						time_lap_buf3[0] = time_buf[0];
-						time_lap_buf3[1] = time_buf[1];
-						time_lap_buf3[2] = time_buf[2];
-						time_lap_buf3[3] = time_buf[3];						
-					}
-			}
-				else if(open_clk==0 && paulse==1)//从按了“暂停”以后开始的，这时这是按下“继续”
-				{
-					//再次开启计时
-					paulse=0;
-					open_clk=1;//计时标志位置1表示在计时
-					HAL_TIM_Base_Start_IT(&htim3);//开启计数器TIM3 + 开中断
-					
-				}
-				
-			}
-		
-		
-		else if(stopwatch_flag_temp==2)//第二行被按下（暂停）
-		{
-			HAL_TIM_Base_Stop_IT(&htim3);//关闭计数器TIM3 + 关中断
-			open_clk=0;//计时标志位置0表示没有在计时
-			paulse=1;//暂停标志位置1
-						
-		}
-		
-		else if(stopwatch_flag_temp==3)//第三行被按下（退出）
-		{
-			HAL_TIM_Base_Stop_IT(&htim3);//关闭计数器TIM3 + 关中断
-			
-			//标志位和数据值和临时数据都要清零再退出
-			//各种标志位
-			open_clk=0;
-			paulse=0;
-			lap_flag=0;
-			//临时数据
-			time_lap_buf0[0] = 0;
-			time_lap_buf0[1] = 0;
-			time_lap_buf0[2] = 0;	
-			time_lap_buf1[0] = 0;
-			time_lap_buf1[1] = 0;
-			time_lap_buf1[2] = 0;	
-			time_lap_buf2[0] = 0;
-			time_lap_buf2[1] = 0;
-			time_lap_buf2[2] = 0;
-			time_lap_buf3[0] = 0;
-			time_lap_buf3[1] = 0;
-			time_lap_buf3[2] = 0;
-			
-			time_lap_buf0[3] = 0;
-			time_lap_buf1[3] = 0;
-			time_lap_buf2[3] = 0;
-			time_lap_buf3[3] = 0;
-			//保存的计时数据
-			time_buf[0] = 0;
-			time_buf[1] = 0;
-			time_buf[2] = 0;
-			time_buf[3] = 0;			
-			sec_cen_total=0;
-			
-			stopwatch_flag = 1;//光标指示标志位给它置一（初始情况），以后再进入就是初始情况
-			
-			//给页面管理队列写数据
-			My_Send_Task_Queue(PAGE_MENU);
-			pw.ScreenOff_Permit = 0;
-		}
-			
-			
-			
-			
-		//判断光标
-		if(stopwatch_flag==1)//光标停在了第一行
-		{
-			if(open_clk==0)//没有计时
-			{
-				stopwatch_UI();
-				OLED_ReverseArea(88,5,32,16);
-				OLED_Update();
-			}
-			if(open_clk==1)//正在计时
-			{
-				stopwatch_UI();
-				OLED_ReverseArea(88,5,32,16);
-				OLED_Update();
-			}
-		}
-		else if(stopwatch_flag==2)//光标停在了第一行
-		{
-				stopwatch_UI();
-				OLED_ReverseArea(88,23,32,16);
-				OLED_Update();
-		}
-		else if(stopwatch_flag==3)//光标停在了第三行
-		{
-				stopwatch_UI();
-				OLED_ReverseArea(88,41,32,16);
-				OLED_Update();
-		}
-	
-		//RTOS延时
-		vTaskDelay(pdMS_TO_TICKS(10));
-}
-}
-
-/*----------------------------------------------------------------------------秒表光标操作函数*/
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////秒表功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////秒表功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////秒表功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////秒表功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-
-
-
-
-
-
-
-
-
-
-
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////
-/////游戏功能	BEGIN//////////////////////////////////////////////////////////////////////////////////////////
-/////游戏功能	BEGIN//////////////////////////////////////////////////////////////////////////////////////////
-/////游戏功能	BEGIN//////////////////////////////////////////////////////////////////////////////////////////
-/////游戏功能	BEGIN//////////////////////////////////////////////////////////////////////////////////////////
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-/*游戏界面界面UI-------------------------------------------------------------------------------*/
-
-void Show_dino_UI(void)
-{
-	OLED_Clear();
-	OLED_ShowImage(0,0,16,16,Return);
-	OLED_ShowChinese(0,16,"谷歌小恐龙");
-	
-}
-
-/*-------------------------------------------------------------------------------游戏界面界面UI*/
-
-
-
-/*游戏界面界面光标操作函数-------------------------------------------------------------------------------*/
-
-uint8_t dino_Flag=1;//界面光标指示位
-uint8_t game_Flag;//extern，是否进入了游戏的指示位，dino.c和main.c里用得到
-//在dino.c的动画整合函数里，给game_Flag赋值1
-//1：游戏进行中，0：游戏结束
-void dinopage(void *argument)
-{
-	while(1)
-	{
-		OLED_Clear();
-		
-		uint8_t dino_Flag_Temp=0;
-		if(game_Flag!=1)
-		{KeyNum=Key_GetNum();}
-		
-		
-		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
-		{
-			key_irq = 1;
-		}
-		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == NORMAL)
-		{
-			//亮屏计时手动复零
-				pw.time_count_ms = 0;
-				pw.time_count_s = 0;
-		if(KeyNum==1&&game_Flag!=1)//上一项
-		{
-			dino_Flag--;
-			if(dino_Flag<=0)
-				{
-				dino_Flag=2;
-				}
-		}
-		else if(KeyNum==2&&game_Flag!=1)//下一项
-			{
-				dino_Flag++;
-				if(dino_Flag>=3)
-				{
-					dino_Flag=1;
-				}
-			}
-		else if(KeyNum==3&&game_Flag!=1)//确认
-			{	
-				OLED_Clear();//清屏准备跳转页面
-				OLED_Update();	
-			
-				dino_Flag_Temp=dino_Flag;
-				if(dino_Flag_Temp==2)
-				{	game_Flag=1;}
-
-				//注意这个dino_Flag_Temp在while开头要清零
-			}
-		}
-			
-				//按下确认键以后
-				if(dino_Flag_Temp==1&&game_Flag!=1)//说明选中的是返回键并且按下了
-				{
-					//给页面管理队列写数据
-					My_Send_Task_Queue(PAGE_MENU);
-					pw.ScreenOff_Permit = 0;
-				}
-				else if(game_Flag==1)//说明选中的是“日期时间设置”并且按下了，直接用game_Flag来说明
-				{
-					OLED_Clear();//先清屏
-					DinoGame_Animation();//进入游戏
-				}
-				
-				
-				//按下左右移动键以后
-				if(dino_Flag==1&&game_Flag!=1)
-				{
-					Show_dino_UI();
-					OLED_ReverseArea(0,0,16,16);//选中即反色
-					OLED_Update();
-				}
-				else if(dino_Flag==2&&game_Flag!=1)
-				{	
-					Show_dino_UI();
-					OLED_ReverseArea(0,16,80,16);//选中即反色
-					OLED_Update();
-				}
-			
-				//RTOS延时
-				vTaskDelay(pdMS_TO_TICKS(10));
-}
-}
-
-
-/*-------------------------------------------------------------------------------游戏界面界面光标操作函数*/
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////游戏功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////游戏功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////游戏功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////游戏功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-
-
-
-
-
-
-
-
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-/////手电筒功能	BEGIN//////////////////////////////////////////////////////////////////////////////////////////
-/////手电筒功能	BEGIN//////////////////////////////////////////////////////////////////////////////////////////
-/////手电筒功能	BEGIN//////////////////////////////////////////////////////////////////////////////////////////
-/////手电筒功能	BEGIN//////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-/*定义全局变量-------------------------------------------------------------------------------*/
-
-uint8_t flash_open=0;//extern，手电筒有无开启的标志位（整个项目共用）
-uint8_t flash_Flag=1;//界面光标指示位
-uint8_t flash_power=75;
-
-/*-------------------------------------------------------------------------------定义全局变量*/
-
-
-
-/*手电筒界面UI-------------------------------------------------------------------------------*/
-
-
-
-//手电筒界面UI
-void Show_flash_UI(void)
-{
-	
-	OLED_Clear();
-	OLED_ShowImage(0,0,16,16,Return);
-	if(flash_open==0)
-	{ OLED_ShowChinese(0,16,"开启手电筒"); }
-	else if(flash_open==1)
-	{ OLED_ShowChinese(0,16,"关闭手电筒"); }
-
-}
-/*-------------------------------------------------------------------------------手电筒界面UI*/
-
-
-
-
-
-
-
-/*手电筒光标操作-------------------------------------------------------------------------*/
-
-void flashpage(void *argument)
-{
-	while(1)
-	{
-		uint8_t flash_Flag_Temp=0;
-		KeyNum=Key_GetNum();
-		
-		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
-		{
-			key_irq = 1;
-		}
-		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == NORMAL)
-		{
-				//亮屏计时手动复零
-					pw.time_count_ms = 0;
-					pw.time_count_s = 0;
-			if(KeyNum==1)//上一项
-			{
-				flash_Flag--;
-				if(flash_Flag<=0)
-					{
-					flash_Flag=2;
-					}
-			}
-			else if(KeyNum==2)//下一项
-				{
-					flash_Flag++;
-					if(flash_Flag>=3)
-					{
-						flash_Flag=1;
-					}
-				}
-			else if(KeyNum==3)//确认
-				{	
-					OLED_Clear();//清屏准备跳转页面
-					OLED_Update();	
-					flash_Flag_Temp=flash_Flag;
-				}
-		}
-			
-				//按下确认键以后
-				if(flash_Flag_Temp==1)//说明选中的是返回键并且按下了
-				{
-					//给页面管理队列写数据
-					My_Send_Task_Queue(PAGE_MENU);
-					pw.ScreenOff_Permit = 0;
-				}
-				else if(flash_open==0&&flash_Flag_Temp==2)//说明手电筒未开启，现在选中的是“开启手电筒”并且被按下
-				{
-					HAL_GPIO_WritePin(GPIOA, GPIO_PIN_3, GPIO_PIN_RESET);
-					flash_open=1;
-				}
-				else if(flash_open==1&&flash_Flag_Temp==2)//说明手电筒已开启，现在选中的是“关闭手电筒”并且被按下
-				{
-					HAL_GPIO_WritePin(GPIOA, GPIO_PIN_3, GPIO_PIN_SET);
-					flash_open=0;					
-				}
-				
-				
-				
-				//按下左右移动键以后
-				if(flash_Flag==1)
-				{
-					Show_flash_UI();
-					OLED_ReverseArea(0,0,16,16);//选中即反色
-					OLED_Update();
-				}
-				else if(flash_Flag==2)
-				{	
-					Show_flash_UI();
-					OLED_ReverseArea(0,16,80,16);//选中即反色
-					OLED_Update();
-				}
-
-				
-				//RTOS延时
-				vTaskDelay(pdMS_TO_TICKS(10));
-	}
-}
-
-/*-------------------------------------------------------------------------手电筒光标操作*/
-
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////手电筒功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////手电筒功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////手电筒功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////手电筒功能	END////////
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-
-
-
-
-
-
-
-
-
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////蜂鸣器音乐功能	Start////////////////////////////////////////////////////////////////////////////////////
-///////蜂鸣器音乐功能	Start////////////////////////////////////////////////////////////////////////////////////
-///////蜂鸣器音乐功能	Start////////////////////////////////////////////////////////////////////////////////////
-///////蜂鸣器音乐功能	Start////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-
-/*
-前置知识：
-		关于“系统Tick数”的理解，FreeRTOS这个机制里，
-一上电就开始计数，以Tick为单位，就开始累计过了
-几个Tick。
-		xTaskGetTickCount()函数可以获取得到当前的Tick数。
-*/
-
-
-
-/*定义全局变量-------------------------------------------------------------------------------*/
-
-	TaskHandle_t Music_Play_Handle;//播放音乐的任务的任务句柄
-	
-	uint8_t music_Flag = 1;
-	uint8_t	music_Flag_Temp = 0;
-	uint8_t music_state = 0;
-	/*music_state ： 0 - 未播放			1 - 正在播放			2 - 暂停*/
-	
-	uint32_t music_total_time = 0;   // 歌曲总时长（ms）
-	float    music_process    = 0;   // 真实进度 0.0~1.0
-	
-	uint32_t music_start_tick = 0;  // 播放开始时的系统Tick数
-	uint32_t music_pause_tick = 0;   // 暂停时的系统Tick数
-	uint32_t music_paused_time = 0;  // 累计暂停总时长(ms)（可多次暂停然后再继续）
-	
-	
-
-/*-------------------------------------------------------------------------------定义全局变量*/
-
-
-
-
-
-/*歌谱-------------------------------------------------------------------------------*/
-
-/*格式：音调，持续时间*/
-
-/*《祝你生日快乐》*/
-// 格式：{ 音调, 时长 }
-uint16_t HappyBirthday_Music[] = {
-
-    // 祝你生日快乐~
-    M5, 150,  M5, 150,  M6, 300,
-    M5, 300,  M1, 300,  M7, 600,
-
-    // 祝你生日快乐~
-    M5, 150,  M5, 150,  M6, 300,
-    M5, 300,  M2, 300,  M1, 600,
-
-    // 祝你生日快乐~
-    M5, 150,  M5, 150,  M5, 300,
-    M3, 300,  M1, 300,  M7, 300,  M6, 300,
-
-    // 祝你生日快乐~
-    H4, 150,  H4, 150,  H3, 300,
-    M1, 300,  M2, 300,  M1, 600,
-
-    // 延长尾音
-    Pause, 300
+    /* 目标页面           需要蓝牙  */
+    { PAGE_HOME,            0 }, 
+    { PAGE_STOPWATCH,       0 }, 
+    { PAGE_FLASH,           0 }, 
+    { PAGE_MUSIC,           0 },   
+    { PAGE_GAME,            0 },   /* ★改：原来写的是 PAGE_DINO（小恐龙本体）——
+                                       那样点这一项会直接压栈进游戏、把菜单页挂起，
+                                       而且它 128*4 的栈创建失败后什么都不响应。
+                                       设计上应该是先进【游戏选择页】，再由它进游戏 ✓ */
+    { PAGE_GYRO_REMOTE,     1 },   
+    { PAGE_ALARM_SET,       0 },   
+    { PAGE_NONE,            0 },   
 };
-
-/*-------------------------------------------------------------------------------歌谱*/
-
+/* ★ 加一个菜单项 = 在 Menu_Graph 里加个图标 + 在这张表里加一行 */
 
 
+/* ############################################################################
+ * #
+ * #  第二层 · 动画层
+ * #
+ * #  【职责】只管一件事：把画面从"第 A 项"平滑地动到"第 B 项"
+ * #  【它不知道】有 7 项、按键怎么读、按确认跳哪页
+ * #  【想换动画】只改这一层，上面两层一行都不用动
+ * #
+ * ############################################################################ */
 
-/*设置蜂鸣器频率（TIM4_CH1 PB6）-------------------------------------------------------------------------------*/
+/* ---- 动画参数 ---- */
+#define ANIM_CENTER_X       48      /* 中间图标的 x 坐标（静止时）*/
+#define ANIM_SPACING        48      /* 相邻图标的间距 */
+#define ANIM_ICON_W         32      /* 图标宽高 */
+#define ANIM_STEP           4       /* 每帧移动多少像素 */
 
-void Buzzer_SetFreq(uint16_t freq)
+/* ---- 动画状态（全部本层私有）---- */
+static uint8_t anim_shown = 0;                  /* 中间【正在显示】的是第几项 */
+static uint8_t anim_dst   = 0;                  /* 移动的目标（要动到第几项）*/
+static uint8_t anim_busy  = 0;                  /* 1 = 正在动 */
+static int16_t anim_x     = ANIM_CENTER_X;      /* 中间图标的 x 坐标（原 x_pre）*/
+
+/* ---- 本层对外只开三个口 ---- */
+// 函数声明
+static void    Menu_Anim_Start(uint8_t dst);    /* 启动一次移动（异步，立刻返回）*/
+static void    Menu_Anim_Tick(void);            /* 函数：显示（调用画一帧），静止时候画静态，移动时画中间态（每轮循环调一次） */
+static uint8_t Menu_Anim_IsBusy(void);          /* 还在动吗 */
+
+
+/*函数：画一帧（中间那个图标的 x 坐标 = 传入的 x）-----------------------------------*/
+/* ============================================================================
+ * 【传入参数】
+ *      int16_t x —— 中间那个图标【这一帧应该画在哪个 x 坐标】
+ *                   取值范围 0 ~ 96：
+ *                       48（ANIM_CENTER_X）= 正中央，也就是"静止"
+ *                       48 → 0  = 整体正往左滑
+ *                       48 → 96 = 整体正往右滑
+ *                   （左边那个图标自动画在 x-48，右边自动画在 x+48）
+ * 【返回】
+ *      无
+ *
+ * 【画面长什么样】
+ *      屏幕 128 x 64；图标 32 x 32；图标统一画在 y = 16（垂直居中）
+ *      一屏最多看到 3 个图标（左 / 中 / 右），中间那个的位置套一个方框
+ *
+ *      ┌──────────────────────────────────┐  128 宽
+ *      │                                  │
+ *      │        ┌─────────┐               │
+ *      │        │  [中]   │  ← Frame 方框  │  (42, 10, 44x44)
+ *      │        └─────────┘               │
+ *      │                                  │
+ *      └──────────────────────────────────┘   64 高
+ *
+ * 【三个图标的 x 坐标是怎么算的】
+ *          中间 = x
+ *          左边 = x - ANIM_SPACING(48)
+ *          右边 = x + ANIM_SPACING(48)
+ *      —— 只动一个 x，三个图标就【整体一起滑】。
+ *         这就是"整套图标一起动"的全部秘密，没有别的机关。
+ *
+ * 【为什么循环 5 次（k = -2 ~ +2）】
+ *      因为"中间是第几项"会变，左右两项也可能"索引越界"，
+ *      所以干脆把【中间的前后各两个位置】都试一遍，
+ *      该画的画、该跳的跳，交给下面两个 continue 去筛。
+ *      不用事先算"现在该画哪 3 个"——让边界条件自己筛更省事、更不容易错。
+ *
+ *      公式：px  = x + k * ANIM_SPACING
+ *      px 是轮询到的那个图标的实时的 x 轴坐标
+ *      （注意：k 自带正负号） 
+ *      x 就是【中间图标的「实时位置」】
+ *      向左移动，x：48 → 0
+ *        不动：  x：48
+ *      向右移动：x：48 → 96
+ * 
+ *      静止时（x = 48）：
+ *           k=-2 → px = 48 + (-2) * 48 = -48   屏外 → 跳过
+ *           k=-1 → px = 48 + (-1) * 48 =   0   ✓ 画（左）
+ *           k= 0 → px = 48 +   0  * 48 =  48   ✓ 画（中）
+ *           k=+1 → px = 48 + (+1) * 48 =  96   ✓ 画（右）
+ *           k=+2 → px = 48 + (+2) * 48 = 144   屏外 → 跳过
+ *        → 实际画出 3 个，正好是"左中右"。
+ *
+ *      动画中（比如 x = 24，正往左滑）：
+ *           k=-2 → px = 24 + (-2) * 48 = -72   屏外 → 跳过
+ *           k=-1 → px = 24 + (-1) * 48 = -24   屏外 → 跳过
+ *           k= 0 → px = 24 +   0  * 48 =  24   ✓ 画（原来的"中"，正往左挪）
+ *           k=+1 → px = 24 + (+1) * 48 =  72   ✓ 画
+ *           k=+2 → px = 24 + (+2) * 48 = 120   超出右边界（120+32 > 128）→ 跳过
+ *        → 画出 2~3 个，看起来就是"图标在滑出来 / 滑出去"。
+ *
+ * 【两个 continue 分别挡什么】
+ *
+ *  ①  if(idx < 0 || idx >= MENU_GRAPH_MAX)  continue;
+ *      挡【图标索引越界】。
+ *      例：现在显示第 0 项，左边就没有项了 → 不能去访问 Menu_Graph[-1]。
+ *      （MENU_GRAPH_MAX = 8 是 Menu_Graph 的元素个数；
+ *        索引 7 是"空白图标"，所以它是个【合法】的"画上去也看不到东西"的占位。）
+ *
+ *  ②  if(px < 0 || px > (SCR_W - ANIM_ICON_W))  continue;
+ *      挡【画到屏幕外】，避免 OLED_ShowImage 往屏幕缓冲外面写。
+ *      ⚠️ 副作用：这条会让"边缘只露半个图标"的效果消失（图标变成"整块进出"）。
+ *         如果你的 OLED_ShowImage 内部本来就做了裁剪（只画可见部分），
+ *         可以把这条放宽成 px > SCR_W，让边缘露出半截图标，滑动手感更连贯。
+ *
+ * 【为什么它一个函数能同时管"静止"和"动画"】
+ *      两者的差别只有一个："中间图标的 x 在哪"。
+ *          静止 → x = ANIM_CENTER_X（48，正中央）
+ *          动画 → x 在 0 ~ 96 之间连续变化
+ *      区别只是"x 是固定的还是变的"。
+ *
+ * ============================================================================ */
+static void Menu_Anim_Draw(int16_t x)
 {
-	if(freq == 0)
-	{
-		 // 静音：占空比设为0，停止发声
-		__HAL_TIM_SET_COMPARE(&htim4,TIM_CHANNEL_1,0);
-		HAL_TIM_PWM_Stop(&htim4,TIM_CHANNEL_1);
-		return;
-	}
-	
-	
-	/*通过修改ARR（自动重装载值）来调整频率
-		频率（freq） = 64MHz（计数器的时钟来源频率） / PSC（分频系数） / ARR（自动重装载值
-		
-		根据目标频率计算新的自动重装载值ARR（所以不用修改PSC，置改ARR）
-		64MHz（计数器的时钟来源频率） / PSC（分频系数） = 1MHz
-		所以 1MHz / freq 就是一个周期的计数次数
-		这样得到目的freq
-	*/
-	uint16_t arr = 1000000 / freq;
-	
-	//更新ARR和比较值（要保持50%占空比，这个是决定音量的）
-	__HAL_TIM_SET_AUTORELOAD(&htim4,arr - 1);
-	__HAL_TIM_SET_COMPARE(&htim4,TIM_CHANNEL_1,arr / 2);	
-}
+    int8_t  k;
+    int16_t idx;
+    int16_t px;
 
-/*-------------------------------------------------------------------------------设置蜂鸣器频率（TIM4_CH1 PB6）*/
+    OLED_Clear();
+    OLED_ShowImage(42, 10, 44, 44, Frame);      /* 中间的方框 */
 
-
-/*任务函数：播放音乐-------------------------------------------------------------------------------*/
-
-	uint16_t note_test;
-	uint16_t delay_ms_test;
-	
-void Music_Play(void *argument)
-{
-	uint16_t note;//调值
-	uint16_t delay_ms;//音调持续时间
-	uint16_t index = 0;
-	uint16_t len = sizeof(HappyBirthday_Music) / sizeof(HappyBirthday_Music[0]);
-	
-	uint16_t i = 0;
-  	music_total_time = 0;
-
-  // 遍历整首歌，把所有时长加起来 = 总时间
-  for(i=0; i<len; i+=2)
-  {
-    music_total_time += HappyBirthday_Music[i+1];
-  }
-	
-	// 记录开始时间
-  music_start_tick = xTaskGetTickCount();
-	
-	while(1)
-	{
-		if(index >= len)
-		{
-			index = 0;
-			music_paused_time = 0; //清零累积的暂停时长
-			Buzzer_SetFreq(0);
-			vTaskDelay(pdMS_TO_TICKS(500));
-			music_start_tick = xTaskGetTickCount(); // 重头开始计时
-		}
-		
-		note = HappyBirthday_Music[index++];	// 调值从数组中取值
-		delay_ms = HappyBirthday_Music[index++];	// 音调持续时间从数组中取值
-		
-
-////////		note_test = note;
-////////		delay_ms_test = delay_ms;
-				
-		Buzzer_SetFreq(note);
-		vTaskDelay(pdMS_TO_TICKS(delay_ms));//RTOS延时
-	}
-	
-}
-
-/*-------------------------------------------------------------------------------任务函数：播放音乐*/
-
-
-/*【让位函数】：音乐页面任务让位的钩子函数-------------------------------------------------------------------------------*/
-void Music_OnPreempt(void)
-{
-    // 情况① 正在播放 → 当成【用户按了"暂停播放"】来处理
-    if(music_state == 1)
+    /* 把 5 个位置都试着画一遍：-2 / -1 / 0 / +1 / +2
+          · 图标索引越界 → 跳过
+          · 画到屏幕外 → 跳过
+       静止时只有 -1/0/+1 三个在屏幕内，正好就是"左中右三个图标"。 */
+    for(k = -2; k <= 2; k++)
     {
-        vTaskSuspend(Music_Play_Handle);          // 挂起播放任务（注意：页面总管管的是音乐页面，而管不到它，所以这个要放到让位钩子函数里来）
-        music_pause_tick = xTaskGetTickCount();   // 记下暂停时刻
-        music_state = 2;                          // 切到"暂停"态
+        idx = (int16_t)anim_shown + k;
+        px  = x + k * ANIM_SPACING;
+
+        if(idx < 0 || idx >= MENU_GRAPH_MAX)   continue;
+        if(px < 0 || px > (SCR_W - ANIM_ICON_W))  continue;
+
+        OLED_ShowImage(px, 16, ANIM_ICON_W, ANIM_ICON_W, Menu_Graph[idx]);
     }
 
-    // 情况② 未播放（music_state == 0）：本来就没响，什么都不用做
-    // 情况③ 本来就已经暂停（music_state == 2）：静音和 music_pause_tick 都已就位，什么都不用做
-
-    Buzzer_SetFreq(0);   // 无论如何都显式静音：TIM4是硬件定时器，不会因为任务被挂起而停
+    OLED_Update();
 }
-/*-------------------------------------------------------------------------------【让位函数】：音乐页面任务让位的钩子函数*/
-
-/*【归位函数】：音乐页面任务归位的钩子函数-------------------------------------------------------------------------------*/
-// （按需解除注释）
-//
-//	void Music_OnResume(void)
-//	{
-//	    /* 故意留空 —— 这里是个【产品决策】：
-//	       音乐不自动继续，而是停在"暂停"态等用户决定。
-//	
-//	       为什么这样最好：
-//	       1. 用户可能被闹钟吵醒后想干别的，自动续播反而不合时宜
-//	       2. UI 上会显示"继续播放"，用户按一下就接着播，主动权在用户
-//	       3. music_pause_tick 一直没动 → 被闹钟占用的时长会在用户按"继续播放"时
-//	          自动补进 music_paused_time → 进度条完全正确，不需要任何补偿代码
-//	    */
-//	}
-//	
-/*-------------------------------------------------------------------------------【归位函数】：音乐页面任务归位的钩子函数*/
 
 
-/*音乐进度条-------------------------------------------------------------------------------*/
+/*函数：瞬间到位（不走动画）---------------------------------------------------------*/
+static void Menu_Anim_JumpTo(uint8_t dst)
+/* 【用途】把画面【立刻】摆成"中间显示第 dst 项"的样子，不走动画。
+          用在两个地方：
+            ① 回绕时（第 1 项 ←→ 第 7 项）—— 保持原行为，不做滑动
+            ② 页面刚进来时 —— 先把画面摆好
+   【传入参数】
+        uint8_t dst —— 要显示成第几项。取值范围 0 ~ MENU_COUNT-1（0 ~ 6）
+   【返回】无
+   【它一口气改了三个状态】
+        anim_shown = dst     中间显示的就是这一项
+        anim_busy  = 0       停止动画（如果本来正在动的话）
+        anim_x     = 48      中间图标归位到正中央 */
 
-
-void Music_ProgressBar(void)
 {
-	// 固定配置
-	const uint8_t x_start = 2;
-	const uint8_t y_pos   = 58;
-	const uint8_t x_end   = 126;
-	const uint8_t height  = 4;
-	
-	
-	/*==============计算进度===============*/
-	// 总长度
-	int total_width = x_end - x_start;
-
-	// 当前系统Tick数
-	uint32_t now_tick = xTaskGetTickCount();
-	
-	// 当前实际累积到的播放时长
-	uint32_t real_ms;
-
-	if(music_state == 2)  // 暂停 → 进度条固定不动
-	{
-		real_ms = (music_pause_tick - music_start_tick) * portTICK_PERIOD_MS	- music_paused_time;
-	}
-	else  // 播放 → 正常走
-	{
-		real_ms = (now_tick - music_start_tick) * portTICK_PERIOD_MS - music_paused_time;
-	}
-	
-	// 边界保护
-	if(real_ms > music_total_time) real_ms = music_total_time;
-
-	music_process = (float)real_ms / music_total_time;
-	
-	
-	/*=============显示进度条==============*/
-	// 当前进度条宽度
-	int bar_width = (int)(total_width * music_process + 0.5f);//加个+ 0.5f，四舍五入，因为int是取这个数字（带小数）的整数部分，所以是比这个数字小的整数
-	
-	// 边界保护
-	if(bar_width < 0) bar_width = 0;
-	if(bar_width > total_width) bar_width = total_width;
-    
-	// 显示进度条
-	OLED_ReverseArea(2,58,bar_width,4);
-	
-	
+    anim_shown = dst;
+    anim_busy  = 0;
+    anim_x     = ANIM_CENTER_X;
 }
 
-/*-------------------------------------------------------------------------------音乐进度条*/
 
-
-
-
-/*蜂鸣器音乐界面UI-------------------------------------------------------------------------------*/
-
-void Show_Music_UI(void)
+/*函数：启动一次移动-----------------------------------------------------------------*/
+static void Menu_Anim_Start(uint8_t dst)
+/* 【用途】告诉动画层"我要动到第 dst 项"。
+          异步：立刻返回，之后由 Menu_Anim_Tick() 每帧推进一步。
+   【传入参数】
+        uint8_t dst —— 要动到第几项。取值范围 0 ~ MENU_COUNT-1（0 ~ 6）
+   【返回】无
+   【这是"动画策略"的集中地】三种情况：
+        · dst 就是当前显示的   → 什么都不做
+        · 回绕（0 ←→ MENU_COUNT-1）→ 不滑动，瞬移（保持原行为）
+        · 其他                → 开始滑动
+   想改成"回绕也滑动"，把那个 if 删掉就行。 */
 {
-	OLED_Clear();
-	OLED_ShowImage(0,0,16,16,Return);
-	
-//test//	OLED_Printf(0,48,OLED_8X16,"N:%d,D:%d",note_test,delay_ms_test);
+    if(dst == anim_shown)   return;                 /* 已经在那一项了 */
 
-	
-	if(music_state == 0)
-	{
-		OLED_ShowChinese(0,16,"播放音乐"); 
-	}
-	else if(music_state==1)
-	{
-		OLED_ShowImage(0,56,128,8,Process_Frame);//显示进度框
-		Music_ProgressBar();	//显示进度条
-		
-		OLED_ShowChinese(0,16,"暂停播放"); 
-		OLED_ShowChinese(0,32,"结束播放"); 
-	}
-	else if(music_state==2)
-	{
-		OLED_ShowImage(0,56,128,8,Process_Frame);//显示进度框
-		Music_ProgressBar();	//显示进度条
-		
-		OLED_ShowChinese(0,16,"继续播放"); 
-		OLED_ShowChinese(0,32,"结束播放"); 
-	}
-	
+    if((anim_shown == 0 && dst == MENU_COUNT - 1) ||
+       (anim_shown == MENU_COUNT - 1 && dst == 0))
+    {
+        Menu_Anim_JumpTo(dst);                      /* 回绕：瞬移 */
+        return;
+    }
 
-	
+    anim_dst  = dst;            /* 记下目标 */
+    anim_busy = 1;              /* 开始滑动 */
 }
-/*-------------------------------------------------------------------------------蜂鸣器音乐界面UI*/
 
 
-
-/*蜂鸣器音乐光标操作-------------------------------------------------------------------------*/
-
-void musicpage(void *argument)
+/*函数：显示（调用画一帧），静止时候画静态，移动时画中间态（每轮循环调一次）------------------------------------------------*/
+static void Menu_Anim_Tick(void)
+/* 【用途】把动画往前推一帧，并把这一帧画出来。
+          ★ 不管在不在动，它都会画 —— 因为"静止"也是一种画面。
+   【传入参数】无
+   【返回】无
+   【流程】
+        · 在动   → 让 anim_x 挪一步；挪到位就调 JumpTo 归位
+        · 没在动 → 跳过移动，直接画"静止画面"
+        最后统一由 Menu_Anim_Draw(anim_x) 画出来 */
 {
-	while(1)
-	{
-		uint8_t flash_Flag_Temp=0;
-		KeyNum=Key_GetNum();
-		
-		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
-		{
-			key_irq = 1;
-		}
-		//判断按下哪个键（在亮屏情况下）
-		if(KeyNum != 0 && pw.now_flag == NORMAL)
-		{
-		//亮屏计时手动复零
-			pw.time_count_ms = 0;
-			pw.time_count_s = 0;
-		
-		if(KeyNum==1)//上一项
-		{
-			music_Flag--;
-			if(music_Flag<=0)
-				{
-					if(music_state == 0)//说明音乐未播放，只有两个选项
-					{
-						music_Flag = 2;
-					}
-					else//说明音乐已播放或暂停，有三个选项（+“结束音乐”）
-					{
-						music_Flag = 3;
-					}
-				}
-		}
-		else if(KeyNum==2)//下一项
-			{
-				music_Flag++;
-				if(music_state == 0)//说明音乐未播放，只有两个选项
-					{
-						if(music_Flag>=3)
-						{
-							music_Flag=1;
-						}
-					}
-					else//说明音乐已播放或暂停，有三个选项（+“结束音乐”）
-					{
-						if(music_Flag>=4)
-						{
-							music_Flag=1;
-						}
-					}
-				
-			}
-		else if(KeyNum==3)//确认
-			{	
-				OLED_Clear();//清屏准备跳转页面
-				OLED_Update();	
-				music_Flag_Temp = music_Flag;
-			}
-		}
-			
-		//按下确认键以后
-		if(music_Flag_Temp != 0)
-		{
-				if(music_Flag_Temp==1)//说明选中的是返回键并且按下了
-				{
-					//给页面管理队列写数据
-					My_Send_Task_Queue(PAGE_MENU);
-					pw.ScreenOff_Permit = 0;
-				}
-				
-				else if(music_state == 0 && music_Flag_Temp == 2)	// 未播放 → 正在播放		说明音乐未播放，现在选中的是“播放音乐”并且被按下
-				{
-					//创建音乐播放任务
-					xTaskCreate(Music_Play,"Task_music_play",128*4,NULL,(osPriority_t) osPriorityNormal + 1,&Music_Play_Handle);
-					HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_1);
-					
-					
-					music_state=1;// 切换为播放状态
-				}
-				else if(music_state == 1&&music_Flag_Temp == 2)//正在播放 → 暂停播放		说明音乐正在播放，现在选中的是“暂停播放”并且被按下
-				{
-					// 挂起音乐播放任务
-					vTaskSuspend(Music_Play_Handle);
-					// 记录暂停瞬间的Tick是到哪了（FreeRTOS的Tick）
-					music_pause_tick = xTaskGetTickCount(); 
-					
-					Buzzer_SetFreq(0);//静音
-					
-					music_state=2;// 切换为暂停状态					
-				}
-				else if(music_state == 2&&music_Flag_Temp == 2)//暂停播放 → 继续播放		说明音乐暂停播放，现在选中的是“继续播放”并且被按下
-				{
-					// 计算得到本次暂停的时长并且累加
-					// 注意！是累加，所以可以无限次暂停再重新继续
-					music_paused_time += (xTaskGetTickCount() - music_pause_tick) * portTICK_PERIOD_MS;
-					HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_1);
-					
-					// 释放音乐播放任务
-					vTaskResume(Music_Play_Handle);
-					
-					music_state=1;// 切换为播放状态					
-				}
-				else if(music_Flag_Temp == 3)//暂停/正在播放 → 结束播放		现在选中的是“结束播放”并且被按下
-				{
-					//删除音乐播放任务
-					vTaskDelete(Music_Play_Handle);
-					Music_Play_Handle = NULL; 
-					Buzzer_SetFreq(0);//静音
-					
-					music_state=0;// 切换为未播放状态			
-					music_Flag = 1;
-					
-					music_paused_time = 0; //清零累积的暂停时长
-				}
-				
-				music_Flag_Temp = 0;
-			}
+    if(anim_busy)                           /* 在动 → 先挪一步 */
+    {
+        if(anim_shown < anim_dst)           /* 目标在右边 → 整体向左滑 */
+        {
+            anim_x -= ANIM_STEP;
+            if(anim_x <= 0)                 /* 滑到位了 */
+            {
+                Menu_Anim_JumpTo(anim_dst);
+            }
+        }
+        else if(anim_shown > anim_dst)      /* 目标在左边 → 整体向右滑 */
+        {
+            anim_x += ANIM_STEP;
+            if(anim_x >= 2 * ANIM_CENTER_X)     /* 滑到位了 */
+            {
+                Menu_Anim_JumpTo(anim_dst);
+            }
+        }
+        else
+        {
+            anim_busy = 0;                  /* 理论到不了这儿，保个险 */
+        }
+    }
 
-				//按下左右移动键以后
-				if(music_Flag==1)
-				{
-					Show_Music_UI();
-					OLED_ReverseArea(0,0,16,16);//选中即反色
-					OLED_Update();
-				}
-				else if(music_Flag==2)
-				{	
-					Show_Music_UI();
-					OLED_ReverseArea(0,16,64,16);//选中即反色
-					OLED_Update();
-				}
-				else if(music_Flag==3)
-				{	
-					Show_Music_UI();
-					OLED_ReverseArea(0,32,64,16);//选中即反色
-					OLED_Update();
-				}
-
-				
-				//RTOS延时
-				vTaskDelay(pdMS_TO_TICKS(10));
-}
+    /* ★ 不管动没动都画一帧 ——
+       否则"静止"的时候屏幕上什么都没有（进页面的第一帧就靠它）*/
+    Menu_Anim_Draw(anim_x);
 }
 
-/*-------------------------------------------------------------------------手电筒光标操作*/
 
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////蜂鸣器音乐功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////蜂鸣器音乐功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////蜂鸣器音乐功能	END////////
-///////////////////////////////////////////////////////////////////////////////////////蜂鸣器音乐功能	END////////
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-                                                                                                           
-
-
-
-
-
-
-
-
-
-
-//////////////////////////////////////////////////////////////////////////////////////////////////////////////
-//////////////////////////////////////////////////////////////////////////////////////////////////////////////
-//////////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////闹钟功能	START///////////////////////////////////////////////////////////////////////////////////////
-////////闹钟功能	START///////////////////////////////////////////////////////////////////////////////////////
-////////闹钟功能	START///////////////////////////////////////////////////////////////////////////////////////
-////////闹钟功能	START///////////////////////////////////////////////////////////////////////////////////////
-//////////////////////////////////////////////////////////////////////////////////////////////////////////////
-//////////////////////////////////////////////////////////////////////////////////////////////////////////////
-//////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-
-/*任务：闹钟管理任务（一开机就后台运行）-------------------------------------------------------------------------*/
-/*
-功能：
-		阻塞等待接收队列，
-		（贪睡设置，来自响铃页）	    |	收到 {CMD_SNOOZE, 分钟}          → 设一个 now+分钟的"一次性"闹钟
-		（闹钟响起，来自 RTC 闹钟中断） |	收到 {CMD_FIRED}                 → 通知页面管理器切到响铃页；按循环类型决定要不要重设 ALR
-
-闹钟管理队列 Queue_Alarm_Manager 等待接收的队列信息（命令）有两种：
-  ┌────────────┬──────────────┬────────────────────────┬─────────────────────────────────────────────────────────────┐
-  │    命令    │     来源     │          含义          │                    Alarm_Manager 做什么                     │
-  ├────────────┼──────────────┼────────────────────────┼─────────────────────────────────────────────────────────────┤
-  │ CMD_SNOOZE │ 响铃页"贪睡" │ 设一个                 │ SetAlarm_IT(now+分钟) 一次性                                │
-  │            │              │ now+分钟的临时闹钟     │                                                             │
-  ├────────────┼──────────────┼────────────────────────┼─────────────────────────────────────────────────────────────┤
-  │ CMD_FIRED  │ RTC 闹钟 ISR │ 时间到了               │ 切响铃页；按循环类型决定要不要重排（一次性撤防/循环型靠     │
-  │            │              │                        │ mask）                                                      │
-  └────────────┴──────────────┴────────────────────────┴─────────────────────────────────────────────────────────────┘
-*/
-QueueHandle_t Queue_Alarm_Manager = NULL;	// 闹钟管理队列的队列句柄
-uint8_t snooze_time = 5;	// 存于SRAM的贪睡时长（已赋默认值）
-void Alarm_Manager(void *argument)
+/*函数：动画还在进行吗---------------------------------------------------------------*/
+/* 【用途】给"菜单逻辑"当按键守卫用：只有它返回 0 时才响应按键（防连按）。
+   【传入参数】无
+   【返回】
+        1 = 动画正在进行中（画面还在滑）
+        0 = 已经停下（画面静止） */
+static uint8_t Menu_Anim_IsBusy(void)
 {
-	AlarmMsg_t buffer;	// 实例化一个AlarmMsg_t结构体来存放队列读取到的信息
-	while(1)
-	{
-		/* #1. 事件驱动：无限阻塞等待队列
-			  非 NORMAL 期间和 NORMAL 期间发来的信息都可读到，但是非 NORMAL 期间发来的信息等世界还未恢复成 NORMAL 才去处理，否则一直阻塞在下面 while 里 */
-		if(pdPASS == xQueueReceive(Queue_Alarm_Manager,&buffer,portMAX_DELAY))	// 阻塞等待别的地方给闹钟管理队列发消息
-		{
-			/* #2. 闸门：世界还未恢复成 NORMAL，就阻塞在这里，不处理命令 */
-			while(pw.now_flag != NORMAL)
-			{
-				vTaskDelay(pdMS_TO_TICKS(10));	// 阻塞
-			}
-
-			/* #3. 走到这里，说明世界就是“完全就绪的 NORMAL” */
-			
-			switch(buffer.cmd)	// 根据消息（消息存于buffer.cmd），判断是哪个命令，进行对应的处理
-			{
-				case CMD_SNOOZE:
-				/* 来自 响铃页 按了“贪睡”，所以要设置一个贪睡的对应的对 RTC 的闹钟寄存器的配置和对snooze这个结构体的信息配置 */
-				/* 调用 MyRTC.c 的 Alarm_SetSnooze 函数去设置贪睡闹钟 */
-				Alarm_SetSnooze(snooze_time);
-				break;
-				
-				case CMD_FIRED:
-				/* 来自 RTC 中断（一共有4种类型的中断）：结合snooze结构体（存在于SRAM）来判断是来自哪种中断 ①循环闹钟 ②一次性闹钟 ③循环闹钟的贪睡到时 ④一次性闹钟的贪睡到时*/
-				/* 知道是什么类型的中断，进行对应的对 RTC 的闹钟寄存器的配置和对snooze结构体的信息配置 */
-				
-				// 不管是什么类型的中断，都切换到响铃页，因为是在响铃页处理的
-				My_Send_Task_Queue(PAGE_ALARM_RING);
-
-				break;
-			}
-		}
-	}
+    return anim_busy;
 }
 
 
+/* ############################################################################
+ * #
+ * #  第三层 · 菜单逻辑（光标、按键、跳页）
+ * #
+ * #  【它不知道】图标怎么滑、x 坐标怎么变
+ * #  【它只知道】"现在选到第几项" + "要它动到第几项" + “根据 Menu_Anim_IsBusy() （动画层的接口）得知现在按键是否可以响应”
+ * #
+ * ############################################################################ */
 
-/*-------------------------------------------------------------------------任务：闹钟管理任务（一开机就后台运行）*/
+static uint8_t menu_cursor = 0;     /* 光标：0 ~ MENU_COUNT-1 */
 
 
-/*函数：给Queue_Alarm_Manager队列发送队列信息（非中断）--------------------------------------------------------------------*/
-void Send_Queue_Alarm_Manager(AlarmCmd_t cmd_to_send)
+/*函数：进入某一项所对应的页面-------------------------------------------------------*/
+/* 【传入参数】
+        uint8_t index —— 要进入第几项。取值范围 0 ~ MENU_COUNT-1（0 ~ 6）
+   【返回】无
+   【流程】查 menu_items[index] 那张表：
+        · target == PAGE_NONE → 这一项还没接页面，什么都不做
+        · 否则 → ① 设 pw.ScreenOff_Permit（这一页要不要禁止自动熄屏）
+                 ② 切页（需要蓝牙、而且还没连上的，先过"通用蓝牙连接页"） */
+static void Menu_Enter(uint8_t index)
 {
-	AlarmMsg_t msg = {0};
-	msg.cmd = cmd_to_send;
-	xQueueSend(Queue_Alarm_Manager, &msg, 0);
+    const MenuItem_t *it = &menu_items[index];
+
+    if(it->target == PAGE_NONE)  return;      /* 这一项还没接页面 */
+
+    /*    切页：
+          需要蓝牙的页面：先过"通用蓝牙连接页"，连上后它会自动跳到目标页。
+          （原代码是无条件进连接页，已经连着也会闪一下；这里已连则直接进）*/
+    if(it->need_bt && Blue_Get_State() != BT_CONNECTED)
+    {
+        BtConn_Goto(it->target);
+    }
+    else
+    {
+        My_Send_Task_Queue(it->target);
+    }
 }
 
-/*--------------------------------------------------------------------函数：给Queue_Alarm_Manager队列发送队列信息（非中断）*/
 
-
-
-
-
-
-/*ALR闹钟时间到触发的中断的中断回调函数的实现-------------------------------------------------------------------------*/
-/*
-   RTC 闹钟响
-   → 📌中断回调发 CMD_FIRED，如果当前处于低功耗，先通过pw总线的请求位去通知低功耗框架先恢复成 NORMAL 态
-   → 唤醒 Alarm_Manager
-   → Alarm_Manager 处理（只有在 NORMAL 态才会处理），发 PAGE_ALARM_RING
-   → 唤醒 Task_PageManager
-   → Task_PageManager 挂起当前页，创建响铃页
-*/
-void HAL_RTC_AlarmAEventCallback(RTC_HandleTypeDef *hrtc)
+/*函数：光标移到上一项---------------------------------------------------------------*/
+/* 【传入参数】无
+   【返回】无
+   【说明】两个动作：
+        ① 把 menu_cursor 往前挪一格（到 0 就回绕到 MENU_COUNT-1）
+        ② 告诉动画层"动到新位置"（至于怎么动、要不要动，由动画层决定）*/
+static void Menu_Prev(void)
 {
-	AlarmMsg_t msg = {0};
-	msg.cmd = CMD_FIRED;
-	
-	// 定义局部变量xHigherPriorityTaskWoken
-	// 它是一个“标记”，用来记一件事：这次发队列，有没有唤醒一个比当前被打断任务优先级更高的任务
-	// 默认值给 pdFALSE
-	BaseType_t xHigherPriorityTaskWoken = pdFALSE;
-	
-	// #1. 只要 ALR 触发中断，就无条件发送队列去通知闹钟管理任务
-	xQueueSendToBackFromISR(Queue_Alarm_Manager,&msg,&xHigherPriorityTaskWoken);
-	/*这个函数的第三个参数（输出参数 xHigherPriorityTaskWoken）： 
-			1. 如果本次发队列操作唤醒了比 “被打断的当前任务” 优先级更高的任务 → 标记为`pdTRUE`
-			2. 没有唤醒任何任务，或被唤醒的任务优先级不高于被打断任务 → 标记为 `pdFALSE`
-	*/
-
-	// #2. 根据当前状态通知低功耗框架是否要恢复（通过置请求位）：
-	if(pw.now_flag != NORMAL)	// 低功耗状态（熄屏/停机）	
-	{
-		pw.wake_source = WAKE_ALR;	// 置【标记标志位】唤醒类型标志位
-		pw.resume_flag = (pw.now_flag == SCREEN_OFF) ? WAKE_FROM_SCREEN_OFF : WAKE_FROM_STOP; // 置【请求标志位】恢复方式
-	}
-
-	portYIELD_FROM_ISR( xHigherPriorityTaskWoken );
-	/* portYIELD_FROM_ISR() 宏的作用：
-		1. 如果 xHigherPriorityTaskWoken == pdTRUE → 中断退出后，调度器从就绪链表里挑优先级最高的任务来跑。
-		2. 如果 xHigherPriorityTaskWoken == pdFALSE → 中断退出后，回到刚才被打断的任务继续跑，高优先级任务要等到下一次调度机会才跑。
-      注意：
-		xHigherPriorityTaskWoken 只决定“中断退出后立刻切不切”，重点是“立刻切”，它并不决定“这个任务能不能跑”。
-		就算不立即切，等当前那个任务跑完阻塞，就轮到闹钟管理任务了，它也能跑，只是要等到下一次调度机会。
-		xQueueSendToBackFromISR发送队列唤醒了闹钟管理任务，本质是把闹钟管理任务从阻塞态变成就绪态，
-		xHigherPriorityTaskWoken 只决定根据闹钟管理任务（被唤醒的任务）和当前被打断任务的优先级，决定中断退出后是立刻切到闹钟管理任务（也就是立马调动一次调度器），还是继续跑当前被打断任务。
-	 */
+    menu_cursor = (menu_cursor == 0) ? (MENU_COUNT - 1) : (menu_cursor - 1);
+    Menu_Anim_Start(menu_cursor);
 }
 
-/*-------------------------------------------------------------------------ALR闹钟时间到触发的中断的中断回调函数的实现*/
 
-
-
-
-
-/*任务函数：闹钟配置页面UI-------------------------------------------------------------------------*/
-void Alarm_Set_UI(void *argument)
+/*函数：光标移到下一项---------------------------------------------------------------*/
+/* 【传入参数】无
+   【返回】无
+   【说明】同 Menu_Prev，方向相反 */
+static void Menu_Next(void)
 {
-    /* 跨文件引用（仅本函数内可见，不改动其它代码） */
-    extern AlarmConfig_t g_alarm;
-    extern void Alarm_Save(void);
-    extern void Alarm_Load(void);
+    menu_cursor = (menu_cursor + 1) % MENU_COUNT;
+    Menu_Anim_Start(menu_cursor);
+}
 
-    static uint8_t alarm_cursor = 1;   // 光标：1使能 2时 3分 4秒 5循环 6保存 7返回
-    uint8_t edit_field = 0;            // 0=导航模式；1~5=正在编辑某字段
-    uint8_t cur;
 
-    Alarm_Load();   // 进入页面时从 BKP 恢复已保存的配置
+/* ############################################################################
+ * #
+ * #  第四层 · 页面任务（主循环）
+ * #
+ * ############################################################################ */
+
+#define MENU_PERIOD_MS      10      /* 页面刷新周期(ms) */
+
+/*函数：菜单页任务------------------------------------------------------------------*/
+/* 【传入参数】
+        void *argument —— FreeRTOS 创建任务时传进来的参数。
+                          本页用不到（page_desc[] 里传的是 NULL），
+                          所以函数体里没有用到它。
+   【返回】无
+        （任务函数是死循环，永远不会返回。要离开本页，靠"发切页请求"给
+          页面总管，由总管把本任务删掉。） */
+void Menu(void *argument)
+{
+    uint8_t key;
+    uint8_t confirmed;
+
+    /* 【进页面】把画面拉回静态（可能刚从别的页面切回来）*/
+    Menu_Anim_JumpTo(menu_cursor);
 
     while(1)
     {
-        KeyNum = Key_GetNum();
-				// 熄屏（后台计步）情况下有按键被按下
-        if(KeyNum != 0 && pw.now_flag == SCREEN_OFF)
-        {
-            key_irq = 1;
-        }
-        // 亮屏情况下判断按键
-        if(KeyNum != 0 && pw.now_flag == NORMAL)
-        {
-            pw.time_count_ms = 0;
-            pw.time_count_s = 0;
+        confirmed = 0;
 
-            if(edit_field == 0)   // ===================== 导航模式 =====================
-            {
-                if(KeyNum == 1)   // 上一项
-                {
-                    alarm_cursor--;
-                    if(alarm_cursor < 1) alarm_cursor = 7;
-                }
-                else if(KeyNum == 2)   // 下一项
-                {
-                    alarm_cursor++;
-                    if(alarm_cursor > 7) alarm_cursor = 1;
-                }
-                else if(KeyNum == 3)   // 确认
-                {
-                    if(alarm_cursor <= 5)       edit_field = alarm_cursor; // 进入对应字段编辑
-                    else if(alarm_cursor == 6)  // 保存
-                    {
-												Alarm_Apply();
-                        Alarm_Save();	// 序列化写入BKP寄存器
-                        OLED_Clear(); OLED_Update();
-                        pw.ScreenOff_Permit = 0;
-                        My_Send_Task_Queue(PAGE_MENU);
-                    }
-                    else if(alarm_cursor == 7)  // 返回（不保存：重新载入已存配置即等于取消本次修改）
-                    {
-                        Alarm_Load();	// 从BKP寄存器反序列化读出
-                        OLED_Clear(); OLED_Update();
-                        pw.ScreenOff_Permit = 0;
-												My_Send_Task_Queue(PAGE_MENU);
-                    }
-                }
-            }
-            else   // ===================== 编辑模式 =====================
-            {
-                if(alarm_cursor == 1)        // 使能：1/2 切换 关/开
-                {
-                    if(KeyNum == 1) g_alarm.enabled = 0;
-                    else if(KeyNum == 2) g_alarm.enabled = 1;
-                }
-                else if(alarm_cursor == 2)   // 时 0~23 循环
-                {
-                    if(KeyNum == 1){ if(g_alarm.hours == 0) g_alarm.hours = 23; else g_alarm.hours--; }
-                    else if(KeyNum == 2){ if(g_alarm.hours >= 23) g_alarm.hours = 0; else g_alarm.hours++; }
-                }
-                else if(alarm_cursor == 3)   // 分 0~59 循环
-                {
-                    if(KeyNum == 1){ if(g_alarm.minutes == 0) g_alarm.minutes = 59; else g_alarm.minutes--; }
-                    else if(KeyNum == 2){ if(g_alarm.minutes >= 59) g_alarm.minutes = 0; else g_alarm.minutes++; }
-                }
-                else if(alarm_cursor == 4)   // 秒 0~59 循环
-                {
-                    if(KeyNum == 1){ if(g_alarm.seconds == 0) g_alarm.seconds = 59; else g_alarm.seconds--; }
-                    else if(KeyNum == 2){ if(g_alarm.seconds >= 59) g_alarm.seconds = 0; else g_alarm.seconds++; }
-                }
-                else if(alarm_cursor == 5)   // 循环：1/2 切换 一次/每天
-                {
-                    if(KeyNum == 1) g_alarm.recur = 0;
-                    else if(KeyNum == 2) g_alarm.recur = 1;
-                }
+        /* ---------- #1. 按键 ---------- */
+        key = Key_GetNum();
 
-                if(KeyNum == 3)   // 编辑模式下按确认 → 退出编辑，回到导航
-                {
-                    edit_field = 0;
-                }
+        if(key != 0 && pw.now_flag == NORMAL)
+        {
+            pw.time_count_ms = 0;       /* 有操作 → 亮屏计时清零 */
+            pw.time_count_s  = 0;
+
+            /* 只有"没在动"时才响应按键 —— 防连按 */
+            if(Menu_Anim_IsBusy() == 0)
+            {
+                if(key == 1)        Menu_Prev();
+                else if(key == 2)   Menu_Next();
+                else if(key == 3)   confirmed = 1;
             }
         }
 
-        /* ===================== 显示 UI ===================== */
-        OLED_Clear();
+        /* ---------- #2. 确认 → 跳页 ---------- */
+        if(confirmed)
+        {
+            Menu_Enter(menu_cursor);
+        }
 
-        OLED_ShowChinese(0, 0,  "闹钟设置");            // 标题
+        /* ---------- #3. 动画走一步 + 画一帧 ---------- */
+        Menu_Anim_Tick();
 
-        OLED_ShowChinese(0, 16, "使能");                // 使能
-        if(g_alarm.enabled) OLED_ShowChinese(48, 16, "开");
-        else                OLED_ShowChinese(48, 16, "关");
-
-        OLED_ShowChinese(0, 28, "时间");               // 时间
-        OLED_Printf(48, 28, OLED_6X8, "%02d:%02d:%02d", g_alarm.hours, g_alarm.minutes, g_alarm.seconds);
-
-        OLED_ShowChinese(0, 40, "循环");                // 循环
-        if(g_alarm.recur) OLED_ShowChinese(48, 40, "每天");
-        else              OLED_ShowChinese(48, 40, "一次");
-
-        OLED_ShowChinese(8, 54,   "保存");              // 保存
-        OLED_ShowChinese(100, 54, "返回");              // 返回
-
-        /* ===================== 光标反色 ===================== */
-        cur = (edit_field != 0) ? edit_field : alarm_cursor;
-        if(cur == 1)          OLED_ReverseArea(48, 16, 16, 12);
-        else if(cur == 2)     OLED_ReverseArea(48, 28, 16, 12);
-        else if(cur == 3)     OLED_ReverseArea(66, 28, 16, 12);
-        else if(cur == 4)     OLED_ReverseArea(84, 28, 16, 12);
-        else if(cur == 5)     OLED_ReverseArea(48, 40, 24, 12);
-        else if(cur == 6)     OLED_ReverseArea(8, 54, 24, 12);
-        else if(cur == 7)     OLED_ReverseArea(100, 54, 24, 12);
-
-        OLED_Update();
-				
-		vTaskDelay(pdMS_TO_TICKS(50));
+        vTaskDelay(pdMS_TO_TICKS(MENU_PERIOD_MS));
     }
 }
 
 
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////////////////////////////////菜单功能	END////////
+///////////////////////////////////////////////////////////////////////////////////////菜单功能	END////////
+///////////////////////////////////////////////////////////////////////////////////////菜单功能	END////////
+///////////////////////////////////////////////////////////////////////////////////////菜单功能	END////////
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-
-/*-------------------------------------------------------------------------任务函数：闹钟配置页面UI*/
-
-
-/*函数：响铃页面UI-------------------------------------------------------------------------*/
-void Alarm_Ring_UI(void)
-{
-	/* ===================== 显示 UI ===================== */
-	OLED_Clear();
-	
-	// 1.（正中间）显示 闹铃图标
-	OLED_ShowChinese(48, 8, "闹钟");
-	// 2.（下面小字）显示“按确认键关闭，按其他键贪睡”
-	OLED_ShowChinese(24, 36, "确认键：关闭");
-	OLED_ShowChinese(24, 52, "其他键：贪睡");
-	
-	OLED_Update();
-	
-}
-
-/*-------------------------------------------------------------------------函数：响铃页面UI*/
-
-
-/*任务函数：响铃页面任务-------------------------------------------------------------------------*/
-void Alarm_Ring(void *argument)
-{
-	extern AlarmConfig_t g_alarm;	// 引入闹钟配置结构体（内有闹钟配置信息）
-	extern SnoozeState_t snooze;	// 引入贪睡状态结构体（内有关于贪睡的信息）
-
-	extern void Alarm_Apply(void);
-	extern void Snooze_Save(void);
-	extern void Alarm_Save(void);
-
-	
-	pw.ScreenOff_Permit = 1;	// 禁止屏幕熄灭
-
-	/* --- 开启蜂鸣器 ---（待写，AI不用看这里） */
-	
-	while(1)
-	{
-		// 显示响铃页 UI
-		Alarm_Ring_UI();
-		// 按键检测
-		KeyNum = Key_GetNum();
-		
-		// 熄屏（后台计步）情况下有按键被按下
-		if(KeyNum !=0 && pw.now_flag == SCREEN_OFF)
-		{
-			key_irq = 1;
-		}
-		
-		// 亮屏情况下判断按下哪个键
-		if(KeyNum != 0 && pw.now_flag == NORMAL)
-		{
-			/* （待写）停止蜂鸣器 */
-			
-			//亮屏计时手动复零
-			pw.time_count_ms = 0;
-			pw.time_count_s = 0;
-			
-			if(KeyNum == 1 || KeyNum == 2) // 上一项 或 下一项 ：请求贪睡
-			{
-				Send_Queue_Alarm_Manager(CMD_SNOOZE); // 发送贪睡命令给闹钟管理任务：设置一个贪睡闹钟
-				My_Send_Pop(); 	// 发送消息给页面管理任务：弹栈切回响铃页之前的页面
-			}
-			
-			else if(KeyNum == 3) // 确认 → 关闭闹钟
-			{
-				if(snooze.active) // 是贪睡闹钟
-				{
-					if(snooze.for_recurring)	// ③📌循环闹钟的贪睡到时
-					{
-						snooze.active = 0;		// 贪睡结束，清除标记
-						Snooze_Save();
-						Alarm_Apply();			// 配置闹钟信息：恢复循环闹钟（每日重新生效）
-					}
-					else	// ④📌一次性闹钟的贪睡到时
-					{
-						snooze.active = 0;		// 贪睡结束，清除标记
-						g_alarm.enabled = 0;	// 一次性闹钟到此结束
-						Alarm_Save();
-						Snooze_Save();
-						Alarm_Apply();			// 配置闹钟信息：关闭闹钟
-					}
-				}
-
-				else // snooze.active == 0	即系不是贪睡闹钟
-				{
-					if(g_alarm.recur == ALARM_DAILY)	// ①📌循环闹钟
-					{
-						;// 无须处理，循环闹钟（每日重新生效）
-					}
-					else	// ②📌一次性闹钟
-					{
-						g_alarm.enabled = 0;	// 一次性闹钟到此结束
-						Alarm_Save();
-						Alarm_Apply();			// 配置闹钟信息：关闭闹钟
-					}
-				}
-
-				OLED_Clear(); OLED_Update();
-				My_Send_Pop();		// 发送消息给页面管理任务：弹栈切回响铃页之前的页面
-			}
-		}
-		vTaskDelay(pdMS_TO_TICKS(50));		
-	}
-}
-
-
-
-
-
-/*-------------------------------------------------------------------------任务函数：响铃页面任务*/
-
-
-
-
-
-
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////闹钟功能	END///////////
-////////////////////////////////////////////////////////////////////////////////////////闹钟功能	END///////////
-////////////////////////////////////////////////////////////////////////////////////////闹钟功能	END///////////
-////////////////////////////////////////////////////////////////////////////////////////闹钟功能	END///////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 
 

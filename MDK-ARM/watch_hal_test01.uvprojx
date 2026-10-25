@@ -190,7 +190,7 @@
             <hadIRAM2>0</hadIRAM2>
             <hadIROM2>0</hadIROM2>
             <StupSel>8</StupSel>
-            <useUlib>0</useUlib>
+            <useUlib>1</useUlib>
             <EndSel>0</EndSel>
             <uLtcg>0</uLtcg>
             <nSecure>0</nSecure>
@@ -314,7 +314,7 @@
           </ArmAdsMisc>
           <Cads>
             <interw>1</interw>
-            <Optim>4</Optim>
+            <Optim>3</Optim>
             <oTime>0</oTime>
             <SplitLS>0</SplitLS>
             <OneElfS>1</OneElfS>
@@ -1186,26 +1186,6 @@
               <FilePath>.\Hardware\Menu.h</FilePath>
             </File>
             <File>
-              <FileName>SetTime.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>.\Hardware\SetTime.c</FilePath>
-            </File>
-            <File>
-              <FileName>SetTime.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>.\Hardware\SetTime.h</FilePath>
-            </File>
-            <File>
-              <FileName>dino.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>.\Hardware\dino.c</FilePath>
-            </File>
-            <File>
-              <FileName>dino.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>.\Hardware\dino.h</FilePath>
-            </File>
-            <File>
               <FileName>MPU6050.c</FileName>
               <FileType>1</FileType>
               <FilePath>.\Hardware\MPU6050.c</FilePath>
@@ -1271,14 +1251,139 @@
               <FilePath>.\Hardware\lift_int.h</FilePath>
             </File>
             <File>
-              <FileName>Blue_Remote.c</FileName>
+              <FileName>Alarm.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\Hardware\Blue_Remote.c</FilePath>
+              <FilePath>.\Hardware\Alarm.c</FilePath>
             </File>
             <File>
-              <FileName>Blue_Remote.h</FileName>
+              <FileName>Alarm.h</FileName>
               <FileType>5</FileType>
-              <FilePath>.\Hardware\Blue_Remote.h</FilePath>
+              <FilePath>.\Hardware\Alarm.h</FilePath>
+            </File>
+            <File>
+              <FileName>Bluetooth_module.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Hardware\Bluetooth_module.c</FilePath>
+            </File>
+            <File>
+              <FileName>Bluetooth_module.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\Bluetooth_module.h</FilePath>
+            </File>
+            <File>
+              <FileName>BtConn_Page.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Hardware\BtConn_Page.c</FilePath>
+            </File>
+            <File>
+              <FileName>BtConn_Page.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\BtConn_Page.h</FilePath>
+            </File>
+            <File>
+              <FileName>Dino_Game.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Hardware\Dino_Game.c</FilePath>
+            </File>
+            <File>
+              <FileName>Dino_Game.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\Dino_Game.h</FilePath>
+            </File>
+            <File>
+              <FileName>Flash_Page.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Hardware\Flash_Page.c</FilePath>
+            </File>
+            <File>
+              <FileName>Flash_Page.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\Flash_Page.h</FilePath>
+            </File>
+            <File>
+              <FileName>Game_Page.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Hardware\Game_Page.c</FilePath>
+            </File>
+            <File>
+              <FileName>Game_Page.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\Game_Page.h</FilePath>
+            </File>
+            <File>
+              <FileName>Gyro_Remote.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Hardware\Gyro_Remote.c</FilePath>
+            </File>
+            <File>
+              <FileName>Gyro_Remote.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\Gyro_Remote.h</FilePath>
+            </File>
+            <File>
+              <FileName>Home_Page.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Hardware\Home_Page.c</FilePath>
+            </File>
+            <File>
+              <FileName>Music_Page.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Hardware\Music_Page.c</FilePath>
+            </File>
+            <File>
+              <FileName>Music_Page.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\Music_Page.h</FilePath>
+            </File>
+            <File>
+              <FileName>Page_Common.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Hardware\Page_Common.c</FilePath>
+            </File>
+            <File>
+              <FileName>Page_Common.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\Page_Common.h</FilePath>
+            </File>
+            <File>
+              <FileName>SetTime_Page.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Hardware\SetTime_Page.c</FilePath>
+            </File>
+            <File>
+              <FileName>SetTime_Page.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\SetTime_Page.h</FilePath>
+            </File>
+            <File>
+              <FileName>Setting_Page.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Hardware\Setting_Page.c</FilePath>
+            </File>
+            <File>
+              <FileName>Setting_Page.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\Setting_Page.h</FilePath>
+            </File>
+            <File>
+              <FileName>step_counting文档.txt</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\step_counting文档.txt</FilePath>
+            </File>
+            <File>
+              <FileName>Stopwatch_Page.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Hardware\Stopwatch_Page.c</FilePath>
+            </File>
+            <File>
+              <FileName>Stopwatch_Page.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\Stopwatch_Page.h</FilePath>
+            </File>
+            <File>
+              <FileName>Home_Page.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\Home_Page.h</FilePath>
             </File>
           </Files>
         </Group>

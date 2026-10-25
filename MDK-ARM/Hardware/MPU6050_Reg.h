@@ -1,4 +1,4 @@
-#ifndef __MPU6050_REG_H
+﻿#ifndef __MPU6050_REG_H
 #define __MPU6050_REG_H
 //7位地址0x68
 //8位地址0xD0

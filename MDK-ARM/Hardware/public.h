@@ -1,6 +1,7 @@
-#ifndef __PUBLIC_H
+﻿#ifndef __PUBLIC_H
 #define __PUBLIC_H
 
+#include "FreeRTOS.h"
 #include <stdint.h> 
 #include "queue.h"
 #include "cmsis_os2.h"
@@ -53,7 +54,6 @@ typedef struct {
     uint8_t    no_step_count;        // 【数据变量】连续无新步数的秒数
   
     uint8_t    if_open;              // 是否亮屏
-    uint8_t    loop_test_flag;       // 计步采样周期计数
 } PowerState_t;
 
 extern PowerState_t pw;   // 定义在 main.c
@@ -69,6 +69,7 @@ typedef enum{
 	PAGE_SETTIME,        // 时间设置
 	PAGE_STOPWATCH,      // 秒表
 	PAGE_DINO,           // 小恐龙
+  PAGE_GAME,           // 游戏选择页
 	PAGE_FLASH,          // 手电筒
 	PAGE_MUSIC,          // 音乐
 	PAGE_ALARM_RING,		 // 闹钟响铃页
@@ -109,6 +110,7 @@ typedef struct {
     uint16_t         stack;        // 栈大小（字）
     osPriority_t     priority;     // 任务优先级   
     PageMode         page_mode;    // 页面类型（覆盖/插入）
+    uint8_t          keep_on;      // 【新加】进这一页后要不要禁止自动熄屏：1=禁止 0=允许
 } PageDesc_t;
 
 

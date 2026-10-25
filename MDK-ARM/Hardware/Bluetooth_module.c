@@ -1,4 +1,4 @@
-
+﻿
 #include "stm32f1xx_hal.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -6,7 +6,7 @@
 #include "cmsis_os.h"
 #include "usart.h"      // 拿到 huart1（在CubeMX进行了对 UART1 的配置）
 #include "public.h"
-#include "BlueTooth_module.h"
+#include "Bluetooth_module.h"
 
 #include <stdio.h> 
 
@@ -36,21 +36,44 @@ HC-05 有两个工作模式，靠 KEY 脚在"蓝牙模块复位那一刻"的电�
 */
 
 
+
+// 蓝牙模块总管任务接收命令字枚举
+typedef enum {
+    BT_CMD_POWER_ON = 0,    // 启动蓝牙模块
+    BT_CMD_CONNECT,         // 蓝牙连接（事务）
+    BT_CMD_DISCONNECT,      // 蓝牙断连（事务）
+} BtCmd_t;
+
+
+
+
+
 /* ==================== 本模块的硬件接线与配置 ====================
    这些是"本模块自己的事"，所以放在本文件内部，不往头文件塞。
    将来若要改成从 BKP 读车机 MAC，也只改这一处。
 ================================================================ */
-#define CAR_BT_ADDR   "1234,56,abcdef"   /* 车机蓝牙 MAC（HC-05 逗号格式） */
+#define CAR_BT_ADDR   "40D4,F6,A3AB54"   /* 车机蓝牙 MAC（HC-05 逗号格式） */
 
 /* HC-05 的三个控制脚 ——  根据【实际接线】 */
+
+/* ⚠️★ BT_PWR：这里现在还写着 PA1，但 PA1 是【MPU6050 运动中断】用的脚！
+        （Core/Src/gpio.c 把 PA1 配成了 GPIO_MODE_IT_RISING，EXIT1）
+        引脚在"输入模式"下，输出驱动是断开的 —— 写它等于没写，
+        结果是"蓝牙模块永远上不了电"（不崩，静默失效）。
+        → 请把真正接蓝牙电源开关（P-MOSFET 栅极）的那个脚告诉我，我再替掉。
+        另外：这个脚还得在 MX_GPIO_Init 里配成推挽输出，否则同样写不动。 */
 #define BT_PWR_PORT   GPIOA              /* 蓝牙模块电源控制脚（自定义）（高=上电，低=断电）*/
-#define BT_PWR_PIN    GPIO_PIN_1
-#define BT_RST_PORT   GPIOx              /* 蓝牙模块复位脚 */
-#define BT_RST_PIN    GPIO_PIN_x
-#define KEY_PORT      GPIOx              /* 蓝牙模块AT/透传 切换脚 */
-#define KEY_PIN       GPIO_PIN_x
-#define STATE_PORT    GPIOx              /* 蓝牙模块连接状态脚（连上变高） */
-#define STATE_PIN     GPIO_PIN_x
+#define BT_PWR_PIN    GPIO_PIN_1         /* ←★ 待换成真实脚，别用 PA1（和运动中断撞） */
+
+/* ↓↓ 2026-09-26 按你给的接线填好：RST=PB5 / KEY=PB4 / STATE=PB3 ↓↓
+      这三个脚本来没在 CubeMX 里配过，初始化补在 Core/Src/gpio.c 的
+      USER CODE BEGIN 2 段里（PB4/PB5 输出、PB3 输入）—— 别忘了那一块。 */
+#define BT_RST_PORT   GPIOB              /* 蓝牙模块复位脚 */
+#define BT_RST_PIN    GPIO_PIN_5
+#define KEY_PORT      GPIOB              /* 蓝牙模块AT/透传 切换脚 */
+#define KEY_PIN       GPIO_PIN_4
+#define STATE_PORT    GPIOB              /* 蓝牙模块连接状态脚（连上变高） */
+#define STATE_PIN     GPIO_PIN_3
 
 
 
@@ -78,7 +101,9 @@ static void Blue_Send_Req(BtCmd_t cmd);
 static int HC05_SendAT(const char *cmd);
 static void Blue_Set_Data_Mode(void);
 static uint8_t BT_Delay_Abortable(uint32_t total_ms, uint32_t slice_ms);
+static void BT_Reset_Pulse(void);   /* ★新加：复位脉冲（切 AT/透传 模式时用）*/
 
+void Blue_Manager(void *argument);
 
 
 
@@ -89,6 +114,10 @@ static uint8_t BT_Delay_Abortable(uint32_t total_ms, uint32_t slice_ms);
 
 #define BT_POLL_TIMES   5      /* 最多轮询 STATE 几次 */
 #define BT_POLL_MS      500    /* 两次轮询 STATE 之间隔多久(ms) */
+
+/* ★新加：复位脉冲的宽度 —— RST 拉低保持多久(ms)
+   （HC-05 手册要求的复位低电平时间是几十毫秒级，这里给 100ms 留足余量）*/
+#define BT_RST_HOLD_MS  100
 
 
 // 串口的接收和发送调用HAL库的硬件UART1的API函数，并且配合DMA
@@ -112,17 +141,44 @@ BtState_t Blue_Get_State(void)
 }
 
 
-// 蓝牙模块总管任务接收命令字枚举
-typedef enum {
-    BT_CMD_POWER_ON = 0,    // 启动蓝牙模块
-    BT_CMD_CONNECT,         // 蓝牙连接（事务）
-    BT_CMD_DISCONNECT,      // 蓝牙断连（事务）
-} BtCmd_t;
+/*函数：给蓝牙模块一个"复位脉冲"（把它重启一次）---------------------------------------
+ * 【为什么需要】HC-05 的 AT / 透传 模式是由 KEY 脚的电平决定的，但【只改 KEY 不会生效】——
+ *   必须让模块重启一次，模式才真正切过去。所以"动 KEY 脚 + 复位脉冲"永远是成套出现的。
+ *
+ * 【做什么】只做脉冲本身：
+ *       ① 拉低 RST（按住复位）
+ *       ② 保持 BT_RST_HOLD_MS
+ *       ③ 拉高 RST（松开，模块开始启动）
+ *
+ * ★ 等模块启动【不在这里等】：两个调用点后面紧跟着各自需要的等待
+ *   （第 2 步用 BT_Delay_Abortable(BT_BOOT_MS,100) —— 那个能响应"被中止"；
+ *     而复位脉冲这段是硬时序，不该被中途打断，所以这里用普通 vTaskDelay）。
+ *
+ * 【极性】按常见接法写的是【低电平复位】：拉低 = 复位，拉高 = 正常工作。
+ *   ⚠️ 如果你的板子 RST 是高电平复位，把下面两句的 GPIO_PIN_RESET / GPIO_PIN_SET 对调。
+ *
+ * 【调用上下文】只在蓝牙总管任务里调（函数里有 vTaskDelay，中断里不能用）。
+ *
+ * 【硬件前提】这三个脚（PB5/PB4/PB3）是 2026-09-26 按实际接线填的；
+ *   它们原来没在 CubeMX 里配过，初始化补在 Core/Src/gpio.c 的 USER CODE BEGIN 2 段。
+ *   注意 PB3/PB4 本来是 JTAG 的 JTDO/NJTRST —— 本工程 SYS→Debug 选的是 Serial Wire
+ *   （stm32f1xx_hal_msp.c 里调了 __HAL_AFIO_REMAP_SWJ_NOJTAG()），
+ *   所以可以当普通 GPIO 用；代价是【只能 SWD 调试，不能用 JTAG】。 */
+static void BT_Reset_Pulse(void)
+{
+    HAL_GPIO_WritePin(BT_RST_PORT, BT_RST_PIN, GPIO_PIN_RESET);   /* ① 按住复位 */
+    vTaskDelay(pdMS_TO_TICKS(BT_RST_HOLD_MS));                    /* ② 保持一会儿 */
+    HAL_GPIO_WritePin(BT_RST_PORT, BT_RST_PIN, GPIO_PIN_SET);     /* ③ 松开，模块开始启动 */
+}
+
+
 
 
 /* ---- 蓝牙总管队列配置 ---- */
 #define BT_QUEUE_LEN     4      /* 队列深度：同时最多积压几条请求 */
-#define BT_MGR_STACK     128*4  /* 总管任务的栈（snprintf 吃栈，给宽点） */
+/* ★改：128*4 → 128*3 —— 堆只有 10KB，收一档腾地方（snprintf 确实吃栈，
+        所以只收一档、留着 1536 字节；最终按栈水位定案）。 */
+#define BT_MGR_STACK     128*3  /* 总管任务的栈（snprintf 吃栈，给宽点） */
 
 /* ---- 连接事务配置：重试整个连接事务的参数---- */
 #define BT_RETRY_TIMES   5      /* 连接失败后，最多再整体重试几次 */
@@ -301,7 +357,26 @@ int Blue_Send(const uint8_t *buf, uint8_t len)
 
    /* #2. 上一帧还在发（DMA 一次只能搬一帧）→ 本帧发不出去，如实返回 0
        调用方自行决定如何处理这个 0（丢弃 / 重试 / 排队…） */
-    if(bt_tx_busy)   return 0;
+    /* ★★改（2026-09-27）：不要只信 bt_tx_busy ✗ —— 它靠"发送完成回调"来清，
+       而那个回调要【DMA(Ch4) + USART1 两个中断一路走通】才会被调用 ✗。
+       任何一环没接上、或中途被重启串口打断（`HAL_UART_Init` 会打断 DMA ✗），
+       这个标志就会【永远卡在 1】→ 之后每一帧都被这一行丢掉 ✗✗。
+       实测症状：开始遥控后只有第 1 帧发得出去，之后全哑 ✗；
+       而"停止"那条路因为带重试(5次×20ms)+最后等30ms，偶尔能撞上锁是 0 的时刻，
+       反而发得出去 —— 看起来就像"按停止才发一帧" ✗✗
+
+       ★ 所以这里【同时问硬件】：UART 的 TC 标志 = "数据寄存器空了、移位寄存器也空了"
+         —— 真正"吹哨"的是它 ✓（这一点你们笔记里也记过 ✓）。
+           硬件说发完了 → 那把锁是假的，解开继续用 ✓
+           硬件也说还在发 → 才是真的丢这一帧 ✓ */
+    if(bt_tx_busy)
+    {
+        if(__HAL_UART_GET_FLAG(&huart1, UART_FLAG_TC) == RESET)
+        {
+            return 0;
+        }
+        bt_tx_busy = 0;     /* 硬件说已经发完了 → 锁是假的，解开 ✓ */
+    }
 
     /* #3. 长度防越界 */
     if(len == 0 || len > BT_TX_BUF_LEN)   return 0;
